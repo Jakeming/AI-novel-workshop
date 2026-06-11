@@ -137,7 +137,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 <body>
 
 <div class="app-header">
-  <h1>🏗️ Deconstruct Studio <span class="badge">MVP</span></h1>
+  <h1>🏗️ Deconstruct Studio <span class="badge">MVP</span><span class="badge" style="background:#f3e8ff;color:#7c3aed;">v0.2</span><span id="aiStatus" style="font-size:0.7rem;padding:0.15rem 0.5rem;border-radius:999px;background:#fef3c7;color:#92400e">检测连接中...</span><button class="btn btn-sm btn-ghost" onclick="toggleSettings()" style="margin-left:0.5rem;font-size:0.7rem;">⚙️ API</button><button class="btn btn-sm btn-ghost" onclick="togglePublish()" style="margin-left:0.25rem;font-size:0.7rem;">📤 发布</button></h1>
   <div style="display:flex;align-items:center;gap:0.75rem;font-size:0.8rem;">
     <span id="stageBadge" style="background:#eef2ff;color:#4a6cf7;padding:0.15rem 0.5rem;border-radius:999px;">🌱 新手期</span>
     <span id="cooldownStatus" style="display:none;background:#fef3c7;color:#f59e0b;padding:0.15rem 0.5rem;border-radius:999px;">⏳ 冷却中</span>
@@ -147,7 +147,74 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 
 <div class="main">
   <!-- Stepper -->
-  <div class="stepper" id="stepper"></div>
+  <div id="apiSettings" style="display:none;background:white;border-radius:12px;padding:1.25rem;box-shadow:0 1px 3px rgba(0,0,0,0.06);margin-bottom:1rem;"><h3 style="font-size:0.9rem;margin-bottom:0.75rem;">⚙️ API 设置</h3><div style="display:grid;gap:0.5rem;font-size:0.82rem;"><label>LLM API Key: <input id="skApiKey" type="password" placeholder="sk-..." style="width:100%;padding:0.3rem 0.5rem;border:1px solid #d1d5db;border-radius:6px;margin-top:0.2rem;"></label><label>LLM 模式: <select id="skMode" style="width:100%;padding:0.3rem 0.5rem;border:1px solid #d1d5db;border-radius:6px;margin-top:0.2rem;"><option value="api">API (需 Key)</option><option value="browser">浏览器自动化 (免费)</option><option value="fallback" selected>降级数据 (零成本)</option></select></label><label>免费 AI 站点: <select id="skSite" style="width:100%;padding:0.3rem 0.5rem;border:1px solid #d1d5db;border-radius:6px;margin-top:0.2rem;"><option value="deepseek">DeepSeek</option><option value="kimi">Kimi</option><option value="doubao">豆包</option></select></label><button class="btn btn-primary btn-sm" style="margin-top:0.5rem;" onclick="saveSettings()">保存设置</button></div></div>
+<div id="pubPanel" style="display:none;background:white;border-radius:12px;padding:1.25rem;box-shadow:0 1px 3px rgba(0,0,0,0.06);margin-bottom:1rem;">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
+    <h3 style="font-size:0.9rem;">📤 小说发布</h3>
+    <span id="pubStats" style="font-size:0.75rem;color:#999;"></span>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.5rem;margin-bottom:0.75rem;">
+    <div>
+      <label style="font-size:0.75rem;color:#666;">平台</label>
+      <select id="pubPlatform" style="width:100%;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.82rem;">
+        <option value="fanqie">番茄小说 (浏览器发布)</option>
+        <option value="qidian">起点中文网</option><option value="qqreading">QQ阅读</option><option value="jinjiang">晋江文学城</option>
+      </select>
+    </div>
+    <div>
+      <label style="font-size:0.75rem;color:#666;">起始章</label>
+      <input id="pubStart" type="number" min="1" value="1" style="width:100%;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.82rem;">
+    </div>
+    <div>
+      <label style="font-size:0.75rem;color:#666;">章号偏移</label>
+      <input id="pubOffset" type="number" value="0" style="width:100%;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.82rem;">
+      <span style="font-size:0.65rem;color:#999;">文件第1章 → 平台第 (1+偏移) 章</span>
+    </div>
+  </div>
+  <div style="display:flex;gap:0.5rem;margin-bottom:0.75rem;align-items:center;">
+    <label style="display:flex;align-items:center;gap:0.3rem;font-size:0.78rem;cursor:pointer;padding:0.3rem 0.75rem;border:1.5px solid #d1d5db;border-radius:8px;">
+      <input type="file" accept=".txt" style="display:none" onchange="uploadChapterFile(this)"> 📂 上传TXT文件
+    </label>
+    <label style="font-size:0.75rem;color:#666;">作者有话说：</label>
+    <input id="pubNoteBefore" placeholder="正文前PS" style="flex:1;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.78rem;">
+    <input id="pubNoteAfter" placeholder="文末求票" style="flex:1;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.78rem;">
+  </div>
+  <div style="display:flex;gap:0.5rem;margin-bottom:0.75rem;flex-wrap:wrap;align-items:center;">
+    <div style="flex:1;min-width:200px;">
+      <label style="font-size:0.75rem;color:#666;">定时发布</label>
+      <input id="pubScheduled" type="datetime-local" style="width:100%;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.82rem;">
+    </div>
+    <div style="flex:2;">
+      <div style="display:flex;gap:0.3rem;margin-bottom:0.3rem;">
+        <div style="flex:1;">
+          <label style="font-size:0.75rem;color:#666;">番茄作家平台地址</label>
+          <input id="pubPlatformUrl" placeholder="https://fanqienovel.com/main/writer/" style="width:100%;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.78rem;" value="https://fanqienovel.com/main/writer/">
+        </div>
+        <div style="flex:2;">
+          <label style="font-size:0.75rem;color:#666;">Cookie JSON（F12 → Application → Cookies → 复制）</label>
+          <textarea id="pubCookieInput" placeholder='[{"name":"sessionid","value":"xxx","domain":".fanqie.com"}]' style="width:100%;min-height:50px;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.75rem;font-family:monospace;"></textarea>
+        </div>
+      </div>
+      <div style="display:flex;gap:0.3rem;flex-wrap:wrap;">
+        <button class="btn btn-sm btn-outline" onclick="saveCookie()">保存Cookie</button>
+        <button class="btn btn-sm btn-ghost" onclick="checkCookieStatus()">检测Cookie</button>
+        <span id="cookieStatus" style="font-size:0.72rem;color:#999;line-height:2;"></span>
+      </div>
+    </div>
+  </div>
+  <div id="pubChapterList" style="margin-bottom:0.75rem;max-height:300px;overflow-y:auto;border:1px solid #e5e7eb;border-radius:8px;padding:0.5rem;">
+    <p style="text-align:center;padding:1rem;color:#999;font-size:0.8rem;">上传TXT文件，自动解析章节列表</p>
+  </div>
+  <div style="display:flex;gap:0.75rem;align-items:center;">
+    <button class="btn btn-primary btn-sm" onclick="executePublish()">🚀 发布所选章节</button>
+    <button class="btn btn-outline btn-sm" onclick="loadPublishTasks()">📋 任务列表</button>
+    <span id="pubStatus" style="font-size:0.78rem;color:#666;line-height:2;"></span>
+    <span id="chapterCount" style="font-size:0.75rem;color:#999;"></span>
+  </div>
+  <div id="pubTaskList" style="margin-top:0.75rem;max-height:180px;overflow-y:auto;font-size:0.78rem;display:none;">
+    <p style="text-align:center;padding:0.5rem;color:#999;">点击"任务列表"查看</p>
+  </div>
+</div><div class="stepper" id="stepper"></div>
 
   <!-- Cooldown alert -->
   <div id="cooldownAlert" style="display:none;"></div>
@@ -325,45 +392,35 @@ const API = {
   },
 };
 
-// ===== Mock data =====
-const MOCK = {
-  summary: "本文讲述了一个出身卑微的年轻人，在历经家族覆灭、挚爱离世等重大打击后，凭借坚韧意志一步步崛起，最终在乱世中建立新秩序的故事。核心立意是：在极端逆境中，人性的选择比能力更能决定命运走向。",
-  emotionCurve: [
-    { position: 0, valence: 0.3, arousal: 0.4 },
-    { position: 500, valence: -0.6, arousal: 0.7 },
-    { position: 1000, valence: 0.1, arousal: 0.5 },
-    { position: 1500, valence: -0.8, arousal: 0.9 },
-    { position: 2000, valence: -0.3, arousal: 0.6 },
-    { position: 2500, valence: 0.5, arousal: 0.5 },
-    { position: 3000, valence: 0.8, arousal: 0.3 },
-  ],
-  hooks: [
-    { position: 50, type: "悬念" }, { position: 800, type: "冲突爆发" },
-    { position: 1500, type: "情感冲击" }, { position: 2800, type: "反转" },
-  ],
-  portableLogic: [
-    "主角遭受不公后奋起反抗", "误会经过多重铺垫后解除",
-    "底层人物通过坚持获得认可", "绝境中遇到关键导师",
-  ],
-  specificElements: [
-    "在玄武门之变当天被赐婚", "用ChatGPT生成一封分手信",
-    "在末日前夜收到母亲的信", "穿越到唐朝成为御厨",
-  ],
-  skeleton: "触发（家族被灭）→ 逃亡（遇到导师）→ 隐忍修炼（3年）→ 首次反击（失败受重伤）→ 低谷（挚爱离世）→ 觉醒（发现真相）→ 决战（推翻旧秩序）→ 闭环（建立新秩序）",
-  mermaid: "graph TD\n  A[家族被灭] --> B[逃亡遇导师]\n  B --> C[隐忍修炼3年]\n  C --> D[首次反击失败]\n  D --> E[挚爱离世低谷]\n  E --> F[觉醒发现真相]\n  F --> G[决战推翻旧秩序]\n  G --> H[建立新秩序闭环]",
-  inspirationIdeas: [
-    { genre: "科幻", text: "宇航员在量子传送失败后，发现自己被困在时间裂缝中，每次醒来都是同一天的不同版本。" },
-    { genre: "校园", text: "高三学生在模拟考作弊被发现后，面临退学处分。班主任给了他一张空白答题卡，让他用一个月重新证明自己。" },
-    { genre: "宫廷", text: "宫女因在御前打碎茶杯被贬入冷宫，却在冷宫中发现了一道密道，通向先皇的秘密档案室。" },
-  ],
-  emergencyPack: [
-    "一个程序员发现自己的代码开始在深夜自动修改", "退休杀手在养老院被要求解决'邻里纠纷'",
-    "考古队在沙漠发现了一扇不应该存在的门", "一位教师在黑板上写下的公式开始自己推导出结论",
-    "外卖骑手接到一份送往30年前地址的订单", "植物学家发现自己的绿植在模仿她的一举一动",
-    "离婚律师在自己桌上发现了妻子的离婚协议书", "魔术师的最后一个魔术让观众凭空消失了",
-    "古籍修复师在书页夹层发现了一封来自未来的信", "游泳教练在池底发现了一座沉没的城市模型",
-  ],
+// ===== Minimal fallbacks (no hardcoded data — all from API) =====
+const FALLBACK = {
+  summary: '',
+  emotionCurve: [],
+  hooks: [],
+  portableLogic: [],
+  specificElements: [],
+  skeleton: '',
+  mermaid: '',
+  inspirationIdeas: [],
 };
+
+// ===== Connection check =====
+let API_CONNECTED = false;
+async function checkConnection() {
+  try {
+    const r = await fetch('/health', { signal: AbortSignal.timeout(3000) });
+    if (!r.ok) throw Error('not ok');
+    API_CONNECTED = true;
+    document.getElementById('aiStatus').textContent = '后端已连接（降级模式）';
+    document.getElementById('aiStatus').style.background = '#dcfce7';
+    document.getElementById('aiStatus').style.color = '#166534';
+  } catch(e) {
+    API_CONNECTED = false;
+    document.getElementById('aiStatus').textContent = '后端未连接 — 请运行 python ai_engine/server.py';
+    document.getElementById('aiStatus').style.background = '#fef3c7';
+    document.getElementById('aiStatus').style.color = '#92400e';
+  }
+}
 
 // ===== Sample text for demo =====
 const SAMPLE_TEXT = `林小满站在讲台上，听着班主任宣读期中考试成绩。她的名字在第三十三名——全班四十二个人。窗外下着雨，她的心像被雨水浸透了一样沉。这不是她第一次考砸了，但这一次，妈妈说要来参加家长会。
@@ -427,7 +484,7 @@ function renderCooldownAlert() {
       </div>
       <div class="emergency-pack">
         <h4>🎒 创意急救包 — 随机10个故事开头</h4>
-        ${MOCK.emergencyPack.slice(0,4).map(idea => `<div class="idea">${idea}</div>`).join('')}
+        ${[](0,4).map(idea => `<div class="idea">${idea}</div>`).join('')}
         <div style="text-align:center;margin-top:0.5rem;">
           <button class="btn btn-sm btn-ghost" onclick="alert('已刷新10个新故事开头')">🔄 换一批</button>
         </div>
@@ -497,7 +554,7 @@ function renderNode1() {
     </div>
   </div>`;
   // Pre-load sample text
-  document.getElementById('sourceText').value = SAMPLE_TEXT;
+  // Demo text available via button
 }
 
 async function pasteClipboard() {
@@ -578,10 +635,10 @@ async function importAndAdvance() {
 
 function renderNode2() {
   const el = document.getElementById('nodeContent');
-  const dr = dataCache.deepRead || MOCK;
-  const summary = dr.summary || MOCK.summary;
-  const curve = dr.emotion_curve || dr.emotionCurve || MOCK.emotionCurve;
-  const hooks = dr.hooks || MOCK.hooks;
+  const dr = dataCache.deepRead || FALLBACK;
+  const summary = dr.summary || FALLBACK.summary;
+  const curve = dr.emotion_curve || dr.emotionCurve || FALLBACK.emotionCurve;
+  const hooks = dr.hooks || FALLBACK.hooks;
   el.innerHTML = `
   <div class="card node-content">
     <h2>节点2：AI深度精读 <span class="tag">AI生成</span></h2>
@@ -639,7 +696,7 @@ function drawEmotionChart(curveData) {
     canvas.parentElement.innerHTML = '<div style="padding:1rem;text-align:center;color:#999;">📊 情绪曲线图（Chart.js 未加载）</div>';
     return;
   }
-  const data = curveData || MOCK.emotionCurve;
+  const data = curveData || FALLBACK.emotionCurve;
   new Chart(canvas, {
     type: 'line',
     data: {
@@ -660,8 +717,8 @@ function drawEmotionChart(curveData) {
 function renderNode3() {
   const el = document.getElementById('nodeContent');
   const dc = dataCache.deconstruct || MOCK;
-  const portable = dc.portable_logic || dc.portableLogic || MOCK.portableLogic;
-  const specific = dc.specific_elements || dc.specificElements || MOCK.specificElements;
+  const portable = dc.portable_logic || dc.portableLogic || FALLBACK.portableLogic;
+  const specific = dc.specific_elements || dc.specificElements || FALLBACK.specificElements;
   el.innerHTML = `
   <div class="card node-content">
     <h2>节点3：分层拆解 <span class="tag">AI生成</span></h2>
@@ -685,8 +742,8 @@ function renderNode3() {
 function renderNode4() {
   const el = document.getElementById('nodeContent');
   const dc = dataCache.deconstruct || MOCK;
-  const portable = dc.portable_logic || dc.portableLogic || MOCK.portableLogic;
-  const specific = dc.specific_elements || dc.specificElements || MOCK.specificElements;
+  const portable = dc.portable_logic || dc.portableLogic || FALLBACK.portableLogic;
+  const specific = dc.specific_elements || dc.specificElements || FALLBACK.specificElements;
   el.innerHTML = `
   <div class="card node-content">
     <h2>节点4：灵气筛选 🧑 <span class="tag" style="background:#fef3c2;color:#92400e;">人工核心</span></h2>
@@ -738,7 +795,7 @@ async function runStripTest(btn, element, idx) {
     testCases = dataCache.deconstruct.strip_tests[idx];
   } else {
     // fallback
-    testCases = MOCK.inspirationIdeas;
+    testCases = FALLBACK.inspirationIdeas;
   }
 
   container.innerHTML = `<h4 style="font-size:0.75rem;margin-bottom:0.4rem;">🧪 跨题材改写测试</h4>
@@ -766,8 +823,8 @@ async function advanceToSkeleton() {
 function renderNode5() {
   const el = document.getElementById('nodeContent');
   const sk = dataCache.skeleton || MOCK;
-  const textSkeleton = sk.text_skeleton || sk.textSkeleton || MOCK.skeleton;
-  const mermaidCode = sk.mermaid_code || sk.mermaidCode || MOCK.mermaid;
+  const textSkeleton = sk.text_skeleton || sk.textSkeleton || FALLBACK.skeleton;
+  const mermaidCode = sk.mermaid_code || sk.mermaidCode || FALLBACK.mermaid;
   el.innerHTML = `
   <div class="card node-content">
     <h2>节点5：生成叙事骨架 <span class="tag">AI生成</span></h2>
@@ -1016,7 +1073,197 @@ function resetWorkflow() {
 }
 
 // ===== Init =====
+
+// ===== API Settings =====
+function toggleSettings() {
+  const el = document.getElementById('apiSettings');
+  if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
+}
+function saveSettings() {
+  const key = document.getElementById('skApiKey')?.value || '';
+  const mode = document.getElementById('skMode')?.value || 'fallback';
+  const site = document.getElementById('skSite')?.value || 'deepseek';
+  if (key) localStorage.setItem('LLM_API_KEY', key);
+  localStorage.setItem('LLM_MODE', mode);
+  localStorage.setItem('FREE_AI_SITE', site);
+  alert('设置已保存。重启后端生效：LLM_API_KEY=' + key.slice(0,8) + '..., LLM_MODE=' + mode);
+}
+// Load saved settings on init
+(function(){
+  const key = localStorage.getItem('LLM_API_KEY');
+  const mode = localStorage.getItem('LLM_MODE');
+  const site = localStorage.getItem('FREE_AI_SITE');
+  // will be applied when settings panel opens
+})();
+
+// ===== Publish Module =====
+let parsedChapters = [];
+function togglePublish() {
+  const el = document.getElementById('pubPanel');
+  if (!el) return;
+  el.style.display = el.style.display === 'none' ? 'block' : 'none';
+  if (el.style.display === 'block') { loadPublishTasks(); loadPublishStats(); }
+}
+function uploadChapterFile(input) {
+  if (!input.files || !input.files[0]) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const text = e.target.result;
+    const divider = '\u2501'.repeat(30); // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // Try splitting by chapter divider first
+    let rawChapters;
+    if (text.includes(divider)) {
+      rawChapters = text.split(divider).filter(s => s.trim());
+    } else {
+      // Fallback: split by "第X章" pattern
+      const parts = text.split(/(?=第[一二三四五六七八九十百千万0-9]+[章节篇])/);
+      rawChapters = parts.filter(s => s.trim().length > 50);
+    }
+    parsedChapters = rawChapters.map((ch, i) => {
+      const lines = ch.trim().split('\n');
+      const titleLine = lines.find(l => /第[一二三四五六七八九十百千万0-9]+[章节篇]/.test(l)) || '第' + (i+1) + '章';
+      const body = lines.filter(l => l !== titleLine && !l.includes('创作备注') && !l.includes('作者注')).join('\n').trim();
+      return { index: i + 1, title: titleLine.trim(), body: body, selected: true, wordCount: body.length };
+    });
+    renderChapterList();
+  };
+  reader.readAsText(input.files[0]);
+}
+function renderChapterList() {
+  const el = document.getElementById('pubChapterList');
+  const start = parseInt(document.getElementById('pubStart')?.value || '1');
+  const offset = parseInt(document.getElementById('pubOffset')?.value || '0');
+  if (!parsedChapters.length) {
+    el.innerHTML = '<p style="text-align:center;padding:1rem;color:#999;font-size:0.8rem;">上传TXT文件，自动解析章节列表</p>';
+    return;
+  }
+  const selectedCount = parsedChapters.filter(c => c.selected && c.index >= start).length;
+  document.getElementById('chapterCount').textContent = '共 ' + parsedChapters.length + ' 章, 选中 ' + selectedCount + ' 章';
+  el.innerHTML = '<table style="width:100%;border-collapse:collapse;font-size:0.78rem;">' +
+    '<tr style="background:#f5f6fa;"><th style="padding:0.3rem;width:28px;"><input type="checkbox" onchange="toggleAll(this)" checked></th>' +
+    '<th style="padding:0.3rem;text-align:left;">文件章</th><th style="padding:0.3rem;text-align:left;">标题</th>' +
+    '<th style="padding:0.3rem;text-align:left;">发布章</th><th style="padding:0.3rem;text-align:right;">字数</th></tr>' +
+    parsedChapters.map(ch => {
+      const uploadNum = ch.index + offset;
+      const disabled = ch.index < start;
+      return '<tr style="' + (disabled ? 'color:#ccc;' : '') + '">' +
+        '<td style="padding:0.2rem;"><input type="checkbox" ' + (ch.selected && !disabled ? 'checked' : '') + ' ' + (disabled ? 'disabled' : '') + ' onchange="toggleChapter(' + ch.index + ',this.checked)"></td>' +
+        '<td style="padding:0.2rem;">' + ch.index + '</td>' +
+        '<td style="padding:0.2rem;">' + ch.title.slice(0,30) + '</td>' +
+        '<td style="padding:0.2rem;">' + uploadNum + '</td>' +
+        '<td style="padding:0.2rem;text-align:right;">' + ch.wordCount + '</td></tr>';
+    }).join('') + '</table>';
+}
+function toggleAll(el) {
+  const start = parseInt(document.getElementById('pubStart')?.value || '1');
+  parsedChapters.forEach(ch => { if (ch.index >= start) ch.selected = el.checked; });
+  renderChapterList();
+}
+function toggleChapter(idx, val) {
+  const ch = parsedChapters.find(c => c.index === idx);
+  if (ch) ch.selected = val;
+  renderChapterList();
+}
+async function saveCookie() {
+  const input = document.getElementById('pubCookieInput')?.value?.trim();
+  const st = document.getElementById('cookieStatus');
+  if (!input) { st.textContent = '❌ 请粘贴Cookie'; return; }
+  try {
+    let cookies;
+    // Try JSON first, then raw cookie string
+    if (input.startsWith('[')) {
+      cookies = JSON.parse(input);
+    } else {
+      // Parse "key=value; key2=value2" or "key=value\nkey2=value2" format
+      const pairs = input.split(/[;\n]/).map(s => s.trim()).filter(Boolean);
+      cookies = pairs.map(p => {
+        const eq = p.indexOf('=');
+        return eq > 0 ? {name: p.slice(0,eq).trim(), value: p.slice(eq+1).trim(), domain: '.fanqie.com'} : null;
+      }).filter(Boolean);
+    }
+    if (!cookies.length) throw Error('未解析到有效Cookie');
+    const r = await fetch('/api/publish/cookies', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({platform: document.getElementById('pubPlatform').value, cookies, user_agent: navigator.userAgent})
+    });
+    if (!r.ok) throw Error('HTTP ' + r.status);
+    const d = await r.json();
+    st.textContent = d.status === 'saved' ? '✅ Cookie已保存 (' + cookies.length + ' 条)' : '❌ ' + (d.error || '失败');
+  } catch(e) { st.textContent = '❌ ' + e.message; }
+}
+async function checkCookieStatus() {
+  const st = document.getElementById('cookieStatus'); st.textContent = '⏳ 检测中...';
+  try {
+    const platform = document.getElementById('pubPlatform').value;
+    const r = await fetch('/api/publish/cookies/' + platform + '/valid');
+    if (!r.ok) throw Error('HTTP ' + r.status);
+    const d = await r.json();
+    if (d.valid) st.textContent = '✅ Cookie有效 (' + (d.cookie_count||0) + ' 条)';
+    else st.textContent = '❌ ' + (d.message || 'Cookie无效');
+  } catch(e) { st.textContent = '❌ ' + e.message; }
+}
+async function loadPublishTasks() {
+  const el = document.getElementById('pubTaskList');
+  if (!el) return;
+  el.style.display = 'block';
+  el.innerHTML = '<p style="text-align:center;padding:0.5rem;color:#999;">加载中...</p>';
+  try {
+    const r = await fetch('/api/publish/tasks');
+    if (!r.ok) throw Error('HTTP ' + r.status);
+    const d = await r.json();
+    const tasks = d.tasks || d || [];
+    if (!tasks.length) { el.innerHTML = '<p style="text-align:center;padding:0.5rem;color:#999;">暂无任务</p>'; return; }
+    el.innerHTML = '<h4 style="font-size:0.78rem;margin-bottom:0.3rem;">发布任务</h4><table style="width:100%;border-collapse:collapse;">' +
+      '<tr style="background:#f5f6fa;"><th style="padding:0.2rem;text-align:left;">平台</th><th style="padding:0.2rem;text-align:left;">状态</th><th style="padding:0.2rem;text-align:left;">章节</th><th style="padding:0.2rem;text-align:left;">时间</th></tr>' +
+      tasks.slice(0,8).map(t => '<tr><td style="padding:0.2rem;">' + (t.platform || '-') + '</td><td style="padding:0.2rem;">' + (t.status || '-') + '</td><td style="padding:0.2rem;">' + (t.chapter?.title || '-').slice(0,20) + '</td><td style="padding:0.2rem;">' + (t.created_at || '-').slice(0,16) + '</td></tr>').join('') +
+      '</table>';
+  } catch(e) { el.innerHTML = '<p style="color:#ef4444;font-size:0.75rem;">' + e.message + '</p>'; }
+}
+async function loadPublishStats() {
+  try { const r = await fetch('/api/publish/stats'); if (r.ok) { const d = await r.json(); document.getElementById('pubStats').textContent = '📊 ' + (d.total || 0) + ' 任务'; } } catch(e) {}
+}
+async function executePublish() {
+  const chapters = parsedChapters.filter(c => c.selected);
+  if (!chapters.length) { alert('请上传TXT文件并选择要发布的章节'); return; }
+  const platform = document.getElementById('pubPlatform')?.value || 'fanqie';
+  const start = parseInt(document.getElementById('pubStart')?.value || '1');
+  const offset = parseInt(document.getElementById('pubOffset')?.value || '0');
+  const noteBefore = document.getElementById('pubNoteBefore')?.value?.trim() || '';
+  const noteAfter = document.getElementById('pubNoteAfter')?.value?.trim() || '';
+  const scheduled = document.getElementById('pubScheduled')?.value || '';
+  const btn = document.querySelector('#pubPanel .btn-primary');
+  const st = document.getElementById('pubStatus');
+  if (btn) { btn.disabled = true; btn.textContent = '发布中...'; }
+  let ok = 0, fail = 0;
+  for (const ch of chapters) {
+    const uploadNum = ch.index + offset;
+    st.textContent = '⏳ 发布第' + uploadNum + '章 ' + ch.title.slice(0,20) + '...';
+    try {
+      const r = await fetch('/api/publish/execute', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          platform,
+          novel_title: 'AI小说',  // 临时小说名
+          chapter_title: ch.title,
+          chapter_content: ch.body,
+          chapter_number: uploadNum,
+          volume: '',
+          platform_url: document.getElementById('pubPlatformUrl')?.value || '',
+          author_note_before: noteBefore,
+          author_note_after: noteAfter,
+          scheduled_at: scheduled || null})
+      });
+      if (!r.ok) throw Error('HTTP ' + r.status);
+      const d = await r.json();
+      if (d.status === 'success' || d.status === 'pending') ok++; else fail++;
+    } catch(e) { fail++; console.error(e); } try { const ed = await e.response?.json?.(); st.textContent = '❌ ' + ch.title.slice(0,15) + ': ' + (ed?.detail || ed?.error_message || e.message); } catch(e2) { st.textContent = '❌ ' + ch.title.slice(0,15) + ': ' + e.message; }
+  }
+  st.textContent = '✅ 完成: ' + ok + ' 成功, ' + fail + ' 失败';
+  if (btn) { btn.disabled = false; btn.textContent = '🚀 发布所选章节'; }
+  loadPublishTasks(); loadPublishStats();
+}
 wc.subscribe(() => {});
+checkConnection();
 render();
 </script>
 </body>

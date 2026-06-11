@@ -41,8 +41,22 @@ class LLM:
         Single entry point.
         task_name — matches a registered prompt builder.
         ctx — vars injected into prompt template.
+                     May include '_llm_config' key for per-request override.
         Returns parsed JSON dict.
+
+        Prompt builder may return:
+          - str: plain user message (backward compatible)
+          - dict: {"system": "...", "user": "..."} for system+user messages
         """
+        # Per-request LLM config override (from frontend settings)
+        llm_config = ctx.get("_llm_config")
+        if llm_config and isinstance(llm_config, dict):
+            override_client = self._build_client(llm_config)
+            override_model = llm_config.get("model") or self._model
+            prompt = self._build_prompt(task_name, ctx)
+            raw = self._chat_with_client(override_client, override_model, prompt, **kw)
+            return self._parse(task_name, raw)
+
         builder = _PROMPTS.get(task_name)
         if not builder:
             raise KeyError(f"Unknown task: {task_name}. Registered: {list(_PROMPTS)}")
@@ -51,18 +65,80 @@ class LLM:
         raw = self._chat(prompt, **kw)
         return self._parse(task_name, raw)
 
-    # --- internals ---
+    def _build_client(self, cfg: dict):
+        """Build openai client from llm_config dict."""
+        return openai.OpenAI(
+            api_key=cfg.get("api_key") or os.getenv("LLM_API_KEY"),
+            base_url=cfg.get("base_url") or os.getenv("LLM_BASE_URL", "https://api.openai.com/v1"),
+        )
 
-    def _chat(self, prompt: str, max_retries=2, **kw) -> str:
+    def _build_prompt(self, task_name: str, ctx: dict) -> str:
+        """Build prompt (extract config before passing to builder)."""
+        clean_ctx = {k: v for k, v in ctx.items() if k != "_llm_config"}
+        builder = _PROMPTS.get(task_name)
+        if not builder:
+            raise KeyError(f"Unknown task: {task_name}")
+        return builder(clean_ctx)
+
+    def _chat_with_client(self, client, model, prompt: str | dict, max_retries=2, **kw) -> str:
+        """_chat logic extracted to support client override.
+        prompt can be str (user msg only) or dict {"system": ..., "user": ...}."""
+        messages = self._build_messages(prompt)
         last_err = None
         for attempt in range(max_retries + 1):
             try:
-                resp = self._client.chat.completions.create(
-                    model=self._model,
-                    messages=[{"role": "user", "content": prompt}],
+                kwargs = dict(
+                    model=model,
+                    messages=messages,
                     temperature=kw.get("temperature", 0.3),
-                    response_format={"type": "json_object"},
                 )
+                if os.getenv("LLM_JSON_MODE", "1") == "1":
+                    kwargs["response_format"] = {"type": "json_object"}
+                resp = client.chat.completions.create(**kwargs)
+                self._stats["calls"] += 1
+                usage = resp.usage
+                if usage:
+                    self._stats["tokens"] += usage.total_tokens
+                return resp.choices[0].message.content
+            except (openai.RateLimitError, openai.APITimeoutError, openai.APIConnectionError) as e:
+                _log.warning("LLM attempt %d failed: %s", attempt + 1, e)
+                last_err = e
+                if attempt < max_retries:
+                    time.sleep(2 ** attempt)
+        self._stats["errors"] += 1
+        raise last_err or RuntimeError("LLM call failed")
+
+    @staticmethod
+    def _build_messages(prompt: str | dict) -> list[dict]:
+        """Convert prompt to messages list.
+        str  -> [{"role": "user", "content": ...}]
+        dict -> [{"role": "system", "content": ...}, {"role": "user", "content": ...}]
+        """
+        if isinstance(prompt, dict):
+            msgs = []
+            sys_msg = prompt.get("system", "")
+            if sys_msg:
+                msgs.append({"role": "system", "content": sys_msg})
+            msgs.append({"role": "user", "content": prompt.get("user", "")})
+            return msgs
+        return [{"role": "user", "content": prompt}]
+
+    # --- internals ---
+
+    def _chat(self, prompt: str | dict, max_retries=2, **kw) -> str:
+        messages = self._build_messages(prompt)
+        last_err = None
+        for attempt in range(max_retries + 1):
+            try:
+                kwargs = dict(
+                    model=self._model,
+                    messages=messages,
+                    temperature=kw.get("temperature", 0.3),
+                )
+                # response_format=json_object is OpenAI-only; DeepSeek and others may not support it
+                if os.getenv("LLM_JSON_MODE", "1") == "1":
+                    kwargs["response_format"] = {"type": "json_object"}
+                resp = self._client.chat.completions.create(**kwargs)
                 self._stats["calls"] += 1
                 usage = resp.usage
                 if usage:

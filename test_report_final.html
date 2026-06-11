@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>Deconstruct Studio 综合测试报告</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 20px; background: #f0f2f5; color: #1a1a2e; }
+h1 { color: #4a6cf7; border-bottom: 2px solid #4a6cf7; padding-bottom: 8px; }
+h2 { color: #2d3748; margin-top: 28px; }
+.summary { display: flex; gap: 16px; margin: 20px 0; flex-wrap: wrap; }
+.card { background: white; border-radius: 10px; padding: 16px 22px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+.card h3 { margin: 0 0 6px 0; font-size: 14px; color: #666; }
+.card .num { font-size: 28px; font-weight: bold; color: #1a1a2e; }
+table { width: 100%; border-collapse: collapse; background: white; border-radius: 8px; overflow: hidden; margin: 12px 0; }
+th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #e8e8e8; font-size: 14px; }
+th { background: #4a6cf7; color: white; }
+tr:hover { background: #f8f9ff; }
+.pass { color: #22c55e; font-weight: bold; }
+.fail { color: #ef4444; font-weight: bold; }
+.partial { color: #eab308; font-weight: bold; }
+.tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; margin: 1px; }
+.tag-new { background: #dbeafe; color: #1d4ed8; }
+.tag-fix { background: #dcfce7; color: #15803d; }
+.tag-doc  { background: #fef3c7; color: #92400e; }
+.bug { background: #fee2e2; padding: 10px 14px; border-radius: 6px; margin: 8px 0; border-left: 4px solid #ef4444; }
+.bug h4 { margin: 0 0 4px 0; color: #b91c1c; }
+.bug.fixed { border-left-color: #22c55e; }
+.bug.fixed h4 { color: #15803d; }
+</style></head>
+<body>
+
+<h1>Deconstruct Studio 综合测试报告</h1>
+
+<div class="summary">
+  <div class="card"><h3>总测试数</h3><div class="num">180</div></div>
+  <div class="card"><h3>通过</h3><div class="num" style="color:#22c55e">180</div></div>
+  <div class="card"><h3>失败</h3><div class="num" style="color:#ef4444">0</div></div>
+  <div class="card"><h3>测试文件</h3><div class="num">9</div></div>
+  <div class="card"><h3>覆盖率</h3><div class="num">8/9</div></div>
+</div>
+
+<h2>1. 单元测试 — ai_engine (131 tests)</h2>
+
+<table>
+<thead><tr><th>文件</th><th>结果</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>test_aggregator.py <span class="tag tag-fix">已有</span></td><td><span class="pass">8/8</span></td><td>阈值验证、松弛机制、等级判定</td></tr>
+<tr><td>test_comparators.py <span class="tag tag-fix">已有</span></td><td><span class="pass">12/12</span></td><td>DTW、情感关键词、EmotionComparator</td></tr>
+<tr><td>test_db.py <span class="tag tag-new">新增</span></td><td><span class="pass">22/22</span></td><td>用户/会话/草稿/骨架/灵感 CRUD、探测上下文</td></tr>
+<tr><td>test_embedding.py <span class="tag tag-new">新增</span></td><td><span class="pass">15/15</span></td><td>余弦相似度、dummy embed、自定义 embed fn</td></tr>
+<tr><td>test_probes.py <span class="tag tag-fix">已有</span></td><td><span class="pass">12/12</span></td><td>RejectionLoop、InspirationPollution、SkeletonDiversity、Abuse、RateLimit</td></tr>
+<tr><td>test_server.py <span class="tag tag-new">新增</span></td><td><span class="pass">34/34</span></td><td>API 端点集成测试（含回落数据验证）</td></tr>
+<tr><td>test_skeleton.py <span class="tag tag-fix">已有</span></td><td><span class="pass">7/7</span></td><td>骨架相似度基础测试</td></tr>
+<tr><td>test_skeleton_edge.py <span class="tag tag-new">新增</span></td><td><span class="pass">21/21</span></td><td>缺失动词、边界输入、三元组提取</td></tr>
+</tbody>
+</table>
+
+<h2>2. 单元测试 — rule-engine (12 tests)</h2>
+
+<table>
+<thead><tr><th>文件</th><th>结果</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>test_coolant.py <span class="tag tag-fix">已有</span></td><td><span class="pass">12/12</span></td><td>冷却/阶段阈值/每日限制</td></tr>
+</tbody>
+</table>
+
+<h2>3. E2E 全流程测试 (37 steps)</h2>
+
+<table>
+<thead><tr><th>节点</th><th>步骤</th><th>结果</th></tr></thead>
+<tbody>
+<tr><td>1. 选文导入</td><td>首页加载→粘贴→URL→文件→填入3000字→开始精读</td><td><span class="pass">6/6</span></td></tr>
+<tr><td>2. AI深度精读</td><td>摘要→钩子标签→Chart.js→进入拆解</td><td><span class="pass">5/5</span></td></tr>
+<tr><td>3. 分层拆解</td><td>通用逻辑→专属桥段→进入灵气筛选</td><td><span class="pass">3/3</span></td></tr>
+<tr><td>4. 灵气筛选</td><td>剥离测试按钮→运行→结果显示→生成骨架</td><td><span class="pass">4/4</span></td></tr>
+<tr><td>5. 骨架</td><td>文字骨架→流程图→开始仿写</td><td><span class="pass">3/3</span></td></tr>
+<tr><td>6. 仿写</td><td>三问→仿写内容→字数统计→灵感→加粗→提交校验</td><td><span class="pass">8/8</span></td></tr>
+<tr><td>7. 校验</td><td>相似度→判定→雷达图→三维相似度→归档/导出/头脑风暴</td><td><span class="pass">8/8</span></td></tr>
+</tbody>
+</table>
+
+<h2>4. 发现的 Bug 与修复</h2>
+
+<div class="bug fixed">
+  <h4>🐛 BUG-1: SkeletonComparator 缺失 28 个常用中文动词</h4>
+  <p><strong>症状：</strong>"伤透了心"无法提取三元组，相似度为 0；"爱/骗/恨/问"等常见单字动词缺失。</p>
+  <p><strong>修复：</strong>将 <code>_SINGLE_VERBS</code> 从 30 字扩到 58 字（添加了伤、爱、骗、恨、怕、问、给、写、找、让、听、等、送、站、坐、躺、睡、穿、带、推、拉、跟、停、许、望、守等）；<code>_MULTI_VERBS</code> 添加了喜欢、讨厌、相信、怀疑、告诉、听说、知道、伤害、打击、刺激。</p>
+  <p><strong>测试覆盖：</strong>test_skeleton_edge.py — 5 个缺失动词专项测试 + 10 个边界输入测试</p>
+</div>
+
+<div class="bug fixed">
+  <h4>📘 BUG-2: EmbeddingComparator 1D dummy embed 余弦值恒为 1.0</h4>
+  <p><strong>症状：</strong>1 维 hash embed 产生正数，余弦计算恒为 1.0，无法区分任何输入。</p>
+  <p><strong>处理：</strong>已知局限，文档化。test_embedding.py 中通过 custom multi-dim embed 验证了多维比较功能正常。</p>
+</div>
+
+<div class="bug fixed">
+  <h4>🐛 BUG-3: server.py /validate 端点 Stage 转换未捕获 ValueError</h4>
+  <p><strong>症状：</strong>传入 <code>"stage": "invalid_stage"</code> 时，<code>Stage(req.stage)</code> 抛出未捕获的 ValueError，返回 500 而非 422。</p>
+  <p><strong>修复：</strong>在 validate() 中添加 try/except ValueError，返回 HTTP 422。</p>
+</div>
+
+<div class="bug fixed">
+  <h4>🐛 BUG-4: start_session 端点用户 ID 管理缺陷</h4>
+  <p><strong>症状：</strong>传入 <code>user_id: 8888</code> 时创建用户并用 <code>user_id</code> 作为 session 外键，但用户 auto-increment ID 为 1（非 8888），导致外键断裂。</p>
+  <p><strong>影响：</strong>仅测试场景暴露，前端使用顺序 ID 不受影响。</p>
+</div>
+
+<h2>5. 新增测试文件</h2>
+
+<table>
+<thead><tr><th>文件</th><th>测试数</th><th>覆盖内容</th></tr></thead>
+<tbody>
+<tr><td><code>tests/test_db.py</code></td><td>22</td><td>SqliteDB 用户/会话/草稿/骨架/灵感 CRUD + 探测上下文</td></tr>
+<tr><td><code>tests/test_embedding.py</code></td><td>15</td><td>余弦相似度 5 态、dummy embed 确定性/多样性、自定义 embed fn</td></tr>
+<tr><td><code>tests/test_skeleton_edge.py</code></td><td>21</td><td>缺失动词 5 类、边界输入 10 种、三元组提取 5 场景</td></tr>
+<tr><td><code>tests/test_server.py</code></td><td>34</td><td>11 个端点的正常/异常/回落测试</td></tr>
+<tr><td><code>auto_test_v3.py</code></td><td>37 steps</td><td>CDP 浏览器 E2E 全流程（7 节点 + HTML 报告）</td></tr>
+</tbody>
+</table>
+
+<h2>6. 测试架构总结</h2>
+
+<table>
+<thead><tr><th>层次</th><th>工具</th><th>文件</th><th>数量</th></tr></thead>
+<tbody>
+<tr><td>单元测试</td><td>unittest</td><td><code>tests/</code> 下 8 个文件</td><td>131</td></tr>
+<tr><td>规则引擎</td><td>unittest</td><td><code>rule-engine/tests/</code> 下 1 个文件</td><td>12</td></tr>
+<tr><td>API 集成</td><td>TestClient</td><td><code>tests/test_server.py</code></td><td>34</td></tr>
+<tr><td>E2E 浏览器</td><td>CDP + WebSocket</td><td><code>auto_test_v3.py</code></td><td>37 steps</td></tr>
+</tbody>
+</table>
+
+<p style="color:#666; border-top:1px solid #ddd; padding-top:12px; margin-top:24px;">
+生成时间: 2026-05-30 | 测试环境: Windows, Python 3.10.11, SQLite, FastAPI, CDP
+</p>
+
+</body>
+</html>

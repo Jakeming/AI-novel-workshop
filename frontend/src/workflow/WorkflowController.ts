@@ -156,6 +156,7 @@ export class WorkflowController {
     this.state.nodes[NodeId.SELECTION].status = NodeStatus.ACTIVE;
     this.state.cooldownUntil = null;
     this.state.canSubmitNewImitation = true;
+    this.state.dailySubmitCount = 0;
     this._notify();
   }
 }

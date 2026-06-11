@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>拆文工坊 — 系统全链路逻辑文档</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f6fa; color: #1a1a2e; line-height: 1.7; }
+.container { max-width: 1100px; margin: 0 auto; padding: 2rem; }
+h1 { font-size: 1.8rem; margin-bottom: 0.5rem; color: #2c2c2a; }
+h2 { font-size: 1.3rem; color: #2c2c2a; margin: 2rem 0 0.75rem; padding-bottom: 0.5rem; border-bottom: 2px solid #e0e0e0; }
+h3 { font-size: 1.05rem; color: #444; margin: 1.2rem 0 0.5rem; }
+h4 { font-size: 0.9rem; color: #555; margin: 0.8rem 0 0.3rem; }
+p, li { font-size: 0.88rem; color: #444; }
+ul, ol { padding-left: 1.5rem; margin: 0.3rem 0; }
+li { margin: 0.15rem 0; }
+code { font-family: 'SF Mono', Monaco, 'Cascadia Code', monospace; background: #f0f2f5; padding: 0.1rem 0.35rem; border-radius: 4px; font-size: 0.82rem; color: #993556; }
+pre { background: #1a1a2e; color: #e0e0e0; padding: 1rem; border-radius: 8px; overflow-x: auto; font-size: 0.8rem; line-height: 1.5; margin: 0.5rem 0; }
+pre code { background: none; color: inherit; padding: 0; }
+.phase { background: white; border-radius: 12px; padding: 1.5rem 2rem; margin: 1rem 0; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+.phase-num { display: inline-block; background: #4a6cf7; color: white; width: 28px; height: 28px; border-radius: 50%; text-align: center; line-height: 28px; font-size: 0.8rem; font-weight: 600; margin-right: 0.5rem; vertical-align: middle; }
+.flow-box { border: 1px solid #d1d5db; border-radius: 8px; padding: 0.75rem 1rem; margin: 0.5rem 0; background: #fafbfc; }
+.flow-box.active { border-color: #4a6cf7; background: #f0f4ff; }
+.flow-box.human { border-color: #f59e0b; background: #fefce8; }
+.flow-box.ai { border-color: #22c55e; background: #f0fdf4; }
+.flow-box.data { border-color: #6366f1; background: #eef2ff; }
+.tag { display: inline-block; font-size: 0.7rem; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 500; }
+.tag-api { background: #dbeafe; color: #1e40af; }
+.tag-llm { background: #dcfce7; color: #166534; }
+.tag-db { background: #fce7f3; color: #9d174d; }
+.tag-fe { background: #fef3c7; color: #92400e; }
+.tag-human { background: #fee2e2; color: #991b1b; }
+.arrow { text-align: center; color: #4a6cf7; font-size: 1.2rem; margin: 0.3rem 0; }
+.table-wrap { overflow-x: auto; margin: 0.5rem 0; }
+table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+th { background: #f0f2f5; padding: 0.5rem 0.75rem; text-align: left; border-bottom: 2px solid #e0e0e0; font-weight: 600; }
+td { padding: 0.5rem 0.75rem; border-bottom: 1px solid #f0f0f0; vertical-align: top; }
+.highlight { background: #fef9c3; padding: 0.1rem 0.3rem; border-radius: 3px; }
+.sep { border: none; border-top: 1px dashed #d1d5db; margin: 1rem 0; }
+.sub-note { font-size: 0.78rem; color: #888; margin-left: 1rem; }
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>拆文工坊 (Deconstruct Studio) — 系统全链路逻辑文档</h1>
+<p style="color:#888;margin-bottom:1.5rem;">版本 0.2.0 · 7节点工作流 · Python FastAPI + HTML SPA</p>
+
+<!-- ==================== Phase 1 ==================== -->
+<div class="phase">
+<h2><span class="phase-num">1</span>节点1：选文导入 <span class="tag tag-fe">前端</span></h2>
+
+<h3>1.1 四种输入方式</h3>
+
+<div class="flow-box human">
+<h4>方式 A：剪贴板粘贴</h4>
+<p>用户点击「粘贴文本」→ <code>navigator.clipboard.readText()</code> → 获取纯文本 → 存入 <code>dataCache.rawText</code></p>
+<p class="sub-note">降级方案：clipboard API 受限时，聚焦 textarea + <code>document.execCommand('paste')</code></p>
+</div>
+
+<div class="flow-box human">
+<h4>方式 B：URL 导入</h4>
+<p>用户点击「URL导入」→ <code>prompt('请输入文章URL')</code> → <code>POST /api/fetch-url</code> → 后端 <code>urllib.request.urlopen()</code> 抓取 → HTML 去 tag (<code>re.sub(r"&lt;[^&gt;]+&gt;", "", text)</code>) → 返回纯文本（上限 50000 字）→ 存入 <code>dataCache.rawText</code></p>
+</div>
+
+<div class="flow-box human">
+<h4>方式 C：文件上传</h4>
+<p>用户点击「上传文件」→ 触发隐藏 <code>&lt;input type="file"&gt;</code> → <code>FileReader.readAsText(file, 'UTF-8')</code> → 存入 <code>dataCache.rawText</code></p>
+<p class="sub-note">支持格式：.md, .txt</p>
+</div>
+
+<div class="flow-box human">
+<h4>方式 D：手动输入</h4>
+<p>用户直接在 textarea 中输入文本 → <code>textarea.addEventListener('input', ...)</code> 实时统计字数</p>
+</div>
+
+<h3>1.2 文本加载逻辑</h3>
+<div class="flow-box data">
+<p>所有方式最终都经过 <code>_loadText(text, label)</code> 处理：</p>
+<ul>
+  <li>全文存入 <code>dataCache.rawText</code>（前端内存，不截断）</li>
+  <li>超过 5000 字时，textarea 只显示前 5000 字 + 折叠提示：<code>"··· 已折叠 XXX 字，全文已存储 ···"</code></li>
+  <li>实时字数统计 + 估算分块数：<code>_estimateChunks()</code> 使用 <code>(len - overlap) / step</code> 计算段数</li>
+</ul>
+</div>
+
+<h3>1.3 「已导入，开始精读 →」按钮</h3>
+<div class="flow-box active">
+<p><code>importAndAdvance()</code> 执行流程：</p>
+<ol>
+  <li>从 <code>dataCache.rawText</code> 或 textarea 取得全文 → 存入 <code>dataCache.originalText</code></li>
+  <li><span class="tag tag-api">POST</span> <code>/session/start</code> → 传入 <code>source_title</code>（取原文前 40 字）→ 后端创建 session → 返回 <code>session_id</code> → 存入 <code>API.sessionId</code></li>
+  <li><span class="tag tag-fe">SSE 流式</span> 调用 <code>API.deepReadStream()</code>：<code>POST /api/deep-read/stream</code>，传入 <code>original_text + stage + llm_config</code></li>
+  <li>进度条实时更新：<code>onProgress(chunk, total)</code> → <code>progressFill.width = (chunk/total)*100%</code></li>
+  <li>完成后 <code>completeAndAdvance(1)</code>：标记节点1完成 → 解锁节点2 → 渲染节点2内容</li>
+</ol>
+<p class="sub-note"><code>completeAndAdvance</code> 同时 fire-and-forget 调用 <code>POST /session/{id}/node/1</code> 同步后端状态</p>
+</div>
+
+<h3>1.4 LLM 设置机制</h3>
+<div class="flow-box data">
+<p>前端顶部 ⚙️ 按钮打开设置 Modal，用户输入 API Key / Base URL / Model Name：</p>
+<ul>
+  <li>保存到 <code>localStorage('llm_settings')</code> + <code>window.__llmSettings</code></li>
+  <li>每次 API 调用时，<code>_post()</code> 和 <code>_streamPost()</code> 自动检查 <code>window.__llmSettings</code>，若存在 api_key 则注入 <code>llm_config</code> 到请求体</li>
+  <li>后端 <code>TaskRequest.llm_config</code> 接收 → <code>_run_ai_task()</code> 用其创建 per-request OpenAI client</li>
+</ul>
+</div>
+</div>
+
+<!-- ==================== Phase 2 ==================== -->
+<div class="phase">
+<h2><span class="phase-num">2</span>节点2：AI深度精读 <span class="tag tag-api">API</span> <span class="tag tag-llm">LLM</span></h2>
+
+<h3>2.1 API 端点</h3>
+<div class="table-wrap">
+<table>
+  <tr><th>端点</th><th>方法</th><th>用途</th></tr>
+  <tr><td><code>/api/deep-read</code></td><td>POST (同步)</td><td>短文本单次调用，60s 超时</td></tr>
+  <tr><td><code>/api/deep-read/stream</code></td><td>POST (SSE)</td><td>长文本分块流式，实时进度</td></tr>
+</table>
+</div>
+
+<h3>2.2 后端处理流程</h3>
+<div class="flow-box ai">
+<p><code>server.py:api_deep_read_stream()</code> → <code>_stream_ai_task("deep_read", ctx, llm_config)</code></p>
+<ol>
+  <li><strong>构建 LLM 实例</strong>：优先用 <code>llm_config</code> 创建 per-request client，否则用全局 <code>llm</code> 实例。若都不可用，返回 fallback mock 数据</li>
+  <li><strong>分块判断</strong>：<code>len(original_text) > CHUNK_SIZE(100,000)</code> 且 <code>task in ("deep_read", "deconstruct")</code></li>
+  <li><strong>短文本路径</strong>（≤10万字）：直接 <code>LLM.call("deep_read", ctx)</code>，无需分块</li>
+  <li><strong>长文本路径</strong>（&gt;10万字）：</li>
+</ol>
+</div>
+
+<h4>长文本分块处理</h4>
+<div class="flow-box active">
+<ol>
+  <li><strong>TextChunker.split()</strong>：按 100,000 字/块、2,000 字重叠分段</li>
+  <li><strong>逐块 LLM 调用</strong>：<code>LLM.call("deep_read", chunk_ctx)</code>，注入元数据：<code>_chunk_index</code>, <code>_chunk_total</code>, <code>_chunk_start</code>, <code>_chunk_end</code>, <code>_total_chars</code>, <code>_chunk_chars</code></li>
+  <li><strong>SSE 进度通知</strong>：<code>on_progress(idx, total, start, end)</code> → <code>asyncio.Queue.put({"type":"progress",...})</code></li>
+  <li><strong>合并</strong>：<code>ResultMerger.merge_deep_read(chunks, results)</code>
+    <ul>
+      <li>position 偏移量修正（每块 offset 累加）</li>
+      <li>emotion_curve / hooks / paragraph_functions：位置修正后拼接</li>
+      <li>internet_memes：按 <code>term</code> 去重</li>
+      <li>character_arcs：按 <code>character</code> 名字合并，拼接 description</li>
+      <li>全局字段（story_framework / core_setting / opening_hook / commercial_rhythm）：第一个非空值用于显示，所有非空值收集到 <code>*_s</code> 数组供 synthesis</li>
+    </ul>
+  </li>
+  <li><strong>Synthesis 合成</strong>：<code>LLM.call("deep_read_synthesis", synthesis_ctx)</code>
+    <ul>
+      <li>输入：<code>_build_synthesis_data()</code> 汇总所有块的 summary/frameworks/characters/settings/hooks/rhythms/memes</li>
+      <li>输出替换全局字段：summary / story_framework / character_arcs / core_setting / opening_hook / commercial_rhythm / key_insights</li>
+    </ul>
+  </li>
+  <li><strong>归一化</strong>：<code>_normalize_schema("deep_read", result)</code> → 确保 hooks 是数组、commercial_rhythm 的 satisfaction_points 是数组、剥离内部字段</li>
+</ol>
+</div>
+
+<h3>2.3 Prompt 体系</h3>
+<div class="flow-box data">
+<h4>deep_read_prompt（分块 prompt）</h4>
+<p><strong>System</strong>：设定角色为「资深中国网文文学分析师」，要求从商业写作、叙事技术、读者心理学维度分析</p>
+<p><strong>动态最低输出量</strong>（根据 <code>chunk_chars</code> 计算）：</p>
+<ul>
+  <li><code>min_ec = max(10, chunk_chars // 3000)</code> — 情绪曲线点</li>
+  <li><code>min_hooks = max(5, chunk_chars // 8000)</code> — 钩子</li>
+  <li><code>min_chars = max(3, chunk_chars // 15000)</code> — 人物</li>
+  <li><code>min_pf = max(5, chunk_chars // 10000)</code> — 段落功能</li>
+</ul>
+<p><strong>输出字段（10个）</strong>：</p>
+<table>
+  <tr><th>字段</th><th>类型</th><th>说明</th></tr>
+  <tr><td>summary</td><td>string</td><td>300~600字段落摘要，必须具体到人名/事件/因果关系</td></tr>
+  <tr><td>emotion_curve</td><td>array</td><td>情绪曲线 [{position, valence(-1~1), arousal(0~1)}]</td></tr>
+  <tr><td>hooks</td><td>array</td><td>钩子 [{position, type, description}]</td></tr>
+  <tr><td>paragraph_functions</td><td>array</td><td>段落功能 [{start, end, function}]</td></tr>
+  <tr><td>internet_memes</td><td>array</td><td>网络梗 [{term, position, explanation, type}]</td></tr>
+  <tr><td>character_arcs</td><td>array</td><td>人物弧光 [{character, arc_type, description, role}]</td></tr>
+  <tr><td>story_framework</td><td>string</td><td>叙事框架分析（100~300字）</td></tr>
+  <tr><td>core_setting</td><td>object</td><td>金手指/核心设定</td></tr>
+  <tr><td>opening_hook</td><td>object</td><td>开篇吸引力分析</td></tr>
+  <tr><td>commercial_rhythm</td><td>object</td><td>商业节奏 {climax_spacing, satisfaction_points, cliffhanger_density}</td></tr>
+</table>
+
+<h4>deep_read_synthesis_prompt（合成 prompt）</h4>
+<p>输入：所有分块的汇总数据（摘要 + 各段框架 + 人物 + 设定 + 开篇 + 节奏 + 梗 + 钩子统计）</p>
+<p>输出替换全局字段：summary(800~1500字) / story_framework(300~500字) / character_arcs(按重要性排序) / core_setting(含evolution) / opening_hook(含alternative) / commercial_rhythm(含weak_areas) / internet_memes(按频率排序) / key_insights(3~8条技巧洞察)</p>
+</div>
+
+<h3>2.4 LLM 调用细节</h3>
+<div class="flow-box data">
+<ul>
+  <li><strong>JSON Mode</strong>：<code>response_format={"type": "json_object"}</code>（可通过 <code>LLM_JSON_MODE=0</code> 关闭）</li>
+  <li><strong>Temperature</strong>：0.3（低随机性，保证结构化输出稳定）</li>
+  <li><strong>重试</strong>：RateLimitError / APITimeoutError / APIConnectionError 指数退避重试最多 2 次</li>
+  <li><strong>解析</strong>：<code>_parse()</code> 剥离 markdown 代码块 → <code>json.loads()</code>，失败返回 <code>{_parse_error: true, raw: ...}</code></li>
+  <li><strong>Prompt 注册</strong>：<code>@register_prompt("deep_read")</code> 装饰器将 prompt builder 注册到 <code>_PROMPTS</code> 字典</li>
+</ul>
+</div>
+
+<h3>2.5 前端渲染（Node 2）</h3>
+<div class="flow-box">
+<p><code>renderNode2()</code> 展示：</p>
+<ol>
+  <li><strong>摘要</strong>：<code>\n\n</code> 转 <code>&lt;br&gt;</code>，背景色卡片</li>
+  <li><strong>情绪曲线图</strong>：Chart.js 折线图（valence 绿色 + arousal 橙色虚线）</li>
+  <li><strong>钩子标签</strong>：最多显示 30 个 tag，超出显示 "+N个"</li>
+  <li><strong>网文专项分析</strong>（details 展开）：
+    <ul>
+      <li>故事框架</li>
+      <li>网络梗（tag 标签，hover 显示 explanation）</li>
+      <li>人物弧光（name[role]：arc_type — description）</li>
+      <li>核心设定/金手指（type：name + description + evolution）</li>
+      <li>开篇逻辑（type + effectiveness + description + alternative）</li>
+      <li>商业节奏（高潮密度 + 爽点设计 + 钩子密度 + 薄弱区域）</li>
+      <li>写作技巧洞察（ol 列表）</li>
+    </ul>
+  </li>
+</ol>
+<p>用户点击「确认，进入拆解 →」→ <code>advanceToDeconstruct()</code></p>
+</div>
+</div>
+
+<!-- ==================== Phase 3 ==================== -->
+<div class="phase">
+<h2><span class="phase-num">3</span>节点3：分层拆解 <span class="tag tag-llm">LLM</span></h2>
+
+<h3>3.1 API 端点</h3>
+<div class="table-wrap">
+<table>
+  <tr><th>端点</th><th>方法</th><th>用途</th></tr>
+  <tr><td><code>/api/deconstruct</code></td><td>POST (同步)</td><td>短文本单次调用</td></tr>
+  <tr><td><code>/api/deconstruct/stream</code></td><td>POST (SSE)</td><td>长文本分块流式</td></tr>
+</table>
+</div>
+
+<h3>3.2 分块策略差异</h3>
+<div class="flow-box active">
+<p>与 deep_read 关键区别：<strong>deconstruct 使用 ChapterAwareChunker</strong></p>
+<table>
+  <tr><th>维度</th><th>deep_read</th><th>deconstruct</th></tr>
+  <tr><td>分块器</td><td>TextChunker（字符数）</td><td>ChapterAwareChunker（章节边界）</td></tr>
+  <tr><td>块大小</td><td>100,000 字/块</td><td>20 章/块（自适应）</td></tr>
+  <tr><td>重叠</td><td>2,000 字</td><td>无（章节天然完整）</td></tr>
+  <tr><td>降级</td><td>—</td><td>无章节标题 → 降级到 TextChunker</td></tr>
+  <tr><td>注入字段</td><td>—</td><td>额外注入 <code>_chapter_range</code>（如"第1-20章"）和 <code>_chapter_count</code></td></tr>
+</table>
+<p class="sub-note">章节正则：<code>re.compile(r'^第\d+[章卷节回]\S*', re.MULTILINE)</code></p>
+<p class="sub-note">实测最优（以《贵人》934章为例）：20章/块 → 47块 ~13min，8.7范式/块</p>
+</div>
+
+<h3>3.3 Prompt 体系</h3>
+<div class="flow-box data">
+<h4>deconstruct_prompt（分块 prompt）</h4>
+<p><strong>System</strong>：设定角色为「资深中国网文创作导师」，双重职责：</p>
+<ol>
+  <li>提炼可迁移的创作底层逻辑（可复用范式）</li>
+  <li>完整记录本书专属精华内容（金句/梗/名场面/情节主线）</li>
+</ol>
+<p><strong>核心原则</strong>：<span class="highlight">「不可复用 ≠ 无价值」</span></p>
+<p><strong>动态最低输出量</strong>：</p>
+<ul>
+  <li><code>min_quotes = max(8, chunk_chars // 8000)</code> — 金句</li>
+  <li><code>min_memes = max(3, chunk_chars // 25000)</code> — 梗</li>
+  <li><code>min_scenes = max(3, chunk_chars // 20000)</code> — 名场面</li>
+  <li><code>min_plots = max(5, chunk_chars // 8000)</code> — 情节节点</li>
+</ul>
+
+<h4 style="margin-top:1rem;">输出字段体系</h4>
+
+<p><strong>第一层：核心层</strong>（最高权重）</p>
+<ul>
+  <li><code>core_intent</code>：{thesis, anchor, value_core, deviation_check}</li>
+</ul>
+
+<p><strong>第二层：骨架层</strong>（核心权重）</p>
+<ul>
+  <li><code>skeleton</code>：{structure_type, act_breakdown[], paragraph_functions[], hook_nodes[], pacing{rhythm_pattern, climax_positions, emotion_arc}, portable_structure}</li>
+</ul>
+
+<p><strong>第三层：内容层</strong>（辅助权重）</p>
+<ul>
+  <li><code>content_layer</code>：{characters[], character_relationships[], conflict_design{core_conflict, conflict_layers[], escalation}, satisfaction_nodes[], foreshadowing[]}</li>
+</ul>
+
+<p><strong>第四层：修饰层</strong>（次要权重）</p>
+<ul>
+  <li><code>expression_layer</code>：{sentence_patterns[], rhetoric[], key_phrases[], style_adaptation}</li>
+</ul>
+
+<p><strong>专项分析</strong></p>
+<ul>
+  <li><code>opening_analysis</code>：{hook_type, mechanism, effectiveness, portable_technique}</li>
+  <li><code>core_setting</code>：{type, name, protagonist_archetype, core_fantasy, conflict_source, topic_tags[], selling_points[]}</li>
+  <li><code>commercial_rhythm</code>：{climax_density, reversal_pattern, upgrade_nodes[], face_slap_design, emotion_oscillation, reader_retention}</li>
+  <li><code>portable_framework[]</code>：5~10条可复用范式 {pattern, description, usage, example_adaptation}</li>
+</ul>
+
+<p><strong>本书专属内容层</strong></p>
+<ul>
+  <li><code>plot_outline[]</code>：{chapter_hint, event, significance} — 情节主线大纲</li>
+  <li><code>highlight_scenes[]</code>：{title, description, dialogue_sample, why_memorable} — 名场面</li>
+  <li><code>internet_memes[]</code>：{term, frequency, explanation, type, example} — 网络梗</li>
+  <li><code>author_craft_notes[]</code>：{technique, observation, takeaway} — 写作技法笔记</li>
+</ul>
+
+<h4 style="margin-top:1rem;">deconstruct_synthesis_prompt（合成 prompt）</h4>
+<p>合成规则：<strong>五层字段用 synthesis 替换，专属内容层追加去重</strong></p>
+<ul>
+  <li>五层替换：core_intent / skeleton / content_layer / expression_layer / opening_analysis / core_setting / commercial_rhythm / portable_framework</li>
+  <li>专属追加：plot_outline（按 event 去重）/ highlight_scenes（按 title 去重）/ internet_memes（按 term 去重）/ author_craft_notes（按 technique 去重）</li>
+  <li>synthesis 归一化：characters 从 dict/str 修正为 [{name, role, ...}]，portable_framework 修正中文 key，opening_analysis 修正 hook_type/mechanism</li>
+</ul>
+</div>
+
+<h3>3.4 合并策略</h3>
+<div class="flow-box">
+<table>
+  <tr><th>字段</th><th>策略</th><th>去重键</th></tr>
+  <tr><td>core_intent</td><td>首值保留，收集所有到 core_intents[]</td><td>—</td></tr>
+  <tr><td>skeleton.paragraph_functions</td><td>偏移修正后追加</td><td>—</td></tr>
+  <tr><td>skeleton.hook_nodes</td><td>偏移修正后追加</td><td>—</td></tr>
+  <tr><td>skeleton.act_breakdown</td><td>首个非空值</td><td>—</td></tr>
+  <tr><td>content_layer.characters</td><td>按 name 合并，扩展 arc/motivation</td><td>name</td></tr>
+  <tr><td>content_layer.character_relationships</td><td>按对去重后追加</td><td>(from, to)</td></tr>
+  <tr><td>expression_layer.key_phrases</td><td>去重后追加</td><td>text</td></tr>
+  <tr><td>expression_layer.rhetoric</td><td>去重后追加</td><td>device</td></tr>
+  <tr><td>portable_framework</td><td>去重后追加</td><td>pattern</td></tr>
+  <tr><td><strong>plot_outline</strong></td><td><strong>按顺序追加</strong>（不去重）</td><td>—</td></tr>
+  <tr><td><strong>highlight_scenes</strong></td><td><strong>去重后追加</strong></td><td>title</td></tr>
+  <tr><td><strong>internet_memes</strong></td><td><strong>去重后追加</strong></td><td>term</td></tr>
+  <tr><td><strong>author_craft_notes</strong></td><td><strong>去重后追加</strong></td><td>technique</td></tr>
+</table>
+</div>
+
+<h3>3.5 前端渲染（Node 3）</h3>
+<div class="flow-box">
+<p><code>renderNode3()</code> 展示五层 + 专属层：</p>
+<ol>
+  <li>①核心层：thesis / anchor / value_core</li>
+  <li>②骨架层：结构类型 + portable_structure + 段落功能(列表) + hook_nodes(列表) + pacing</li>
+  <li>③内容层：人物卡片(名字+角色+弧光+动机) + 人物关系(绿色tag) + 冲突设计 + 爽点 + 伏笔</li>
+  <li>④修饰层：句式模式 + 修辞手法(含原文示例) + 金句列表(含context) + style_adaptation</li>
+  <li>⑤可复用范式：portable_framework 列表(每条含 pattern + description + example_adaptation)</li>
+  <li>⑥专项分析：开篇分析 + 核心设定 + 商业节奏</li>
+  <li>⑦情节主线大纲（黄色边框 details，时间线样式）</li>
+  <li>⑧名场面（红色边框 details，含原文台词引用）</li>
+  <li>⑨网络梗（紫色边框 details，含频率和类型）</li>
+  <li>⑩写作技法笔记（绿色边框 details，含 observation 和 takeaway）</li>
+</ol>
+<p>兼容旧 schema：若五层数据不存在，显示旧的 <code>portable_logic</code> / <code>specific_elements</code></p>
+</div>
+</div>
+
+<!-- ==================== Phase 4 ==================== -->
+<div class="phase">
+<h2><span class="phase-num">4</span>节点4：灵气筛选 <span class="tag tag-human">🧑人类节点</span></h2>
+
+<div class="flow-box human">
+<p>WorkflowController 中 <code>requiresHuman: true</code>，冷却期间锁定为 COOLDOWN 状态</p>
+<h3>4.1 用户操作</h3>
+<ul>
+  <li>从节点3的 deconstruct 结果中，浏览所有可复用范式（portable_framework）</li>
+  <li>点击「保留」或「丢弃」筛选出用户认为有价值的模式</li>
+  <li>可选操作：对某条 specific_element 执行 <strong>脱衣测试</strong>（Strip Test）</li>
+</ul>
+</div>
+
+<div class="flow-box ai">
+<h3>4.2 脱衣测试（Strip Test）</h3>
+<p><span class="tag tag-api">POST</span> <code>/api/strip-test</code></p>
+<p>Prompt：<code>strip_test_prompt</code> → 随机选 3 个题材（科幻/职场/校园/家庭伦理/奇幻/侦探/医疗/体育/宫廷/末日）→ 保持句式结构和情绪节奏，替换所有具体名词/动词/角色到目标题材 → 输出 3 个改写版本</p>
+<p>目的：验证该写作手法是否跨题材可移植</p>
+</div>
+</div>
+
+<!-- ==================== Phase 5 ==================== -->
+<div class="phase">
+<h2><span class="phase-num">5</span>节点5：生成骨架 <span class="tag tag-llm">LLM</span></h2>
+
+<div class="flow-box active">
+<p><span class="tag tag-api">POST</span> <code>/api/map-skeleton</code></p>
+<h3>5.1 三个前置问题</h3>
+<p>用户回答三个关键问题（节点4→5 之间）：</p>
+<ol>
+  <li><strong>冲突起因</strong>（conflict_cause）：你的仿写要解决的核心矛盾是什么？</li>
+  <li><strong>核心动力</strong>（motivation）：主角最深层的行为驱动力是什么？</li>
+  <li><strong>价值核心</strong>（value_core）：你要表达的核心价值观是什么？</li>
+</ol>
+</div>
+
+<div class="flow-box data">
+<h3>5.2 Prompt</h3>
+<p><code>map_skeleton_prompt</code>（英文 prompt）：</p>
+<pre><code>Map the following story to an abstract narrative skeleton.
+Original text: {original_text}
+User's three answers:
+- Conflict cause: {user_answers.conflict_cause}
+- Motivation: {user_answers.motivation}
+- Value core: {user_answers.value_core}
+Output JSON:
+- text_skeleton: trigger -> conflict1 -> ... -> resolution (abstract)
+- mermaid_code: valid Mermaid graph TD syntax</code></pre>
+<p class="sub-note">注意：此 prompt 为英文，且为纯 user message（无 system message）</p>
+</div>
+
+<div class="flow-box">
+<h3>5.3 前端渲染</h3>
+<ul>
+  <li><strong>叙事骨架文本</strong>：<code>text_skeleton</code> 显示为背景色卡片</li>
+  <li><strong>Mermaid 流程图</strong>：<code>mermaid_code</code> 显示在深色终端风格容器中（未集成 Mermaid 渲染器，以代码形式展示）</li>
+</ul>
+</div>
+</div>
+
+<!-- ==================== Phase 6 ==================== -->
+<div class="phase">
+<h2><span class="phase-num">6</span>节点6：仿写重构 <span class="tag tag-human">🧑人类节点</span></h2>
+
+<div class="flow-box human">
+<p>WorkflowController 中 <code>requiresHuman: true</code></p>
+<h3>6.1 用户操作</h3>
+<ol>
+  <li>阅读节点5的骨架 + 节点3的拆解分析作为参考</li>
+  <li>在 textarea 编辑器中撰写仿写文本</li>
+  <li>每日限提交 1 次（<code>incrementDailyCount()</code> → <code>dailySubmitCount >= 1</code> 后锁定）</li>
+  <li>冷却期间显示冷却倒计时条 + 应急灵感包</li>
+</ol>
+</div>
+
+<div class="flow-box data">
+<h3>6.2 冷却机制</h3>
+<p><code>setCooldown(hours)</code> 触发后：</p>
+<ul>
+  <li>所有人类节点（4、6）从 ACTIVE → COOLDOWN</li>
+  <li>每秒 tick 检查冷却到期 → 自动解锁</li>
+  <li>AI 节点（2、3、5、7）不受冷却影响</li>
+</ul>
+</div>
+</div>
+
+<!-- ==================== Phase 7 ==================== -->
+<div class="phase">
+<h2><span class="phase-num">7</span>节点7：校验复盘 <span class="tag tag-api">API</span></h2>
+
+<div class="flow-box active">
+<p><span class="tag tag-api">POST</span> <code>/validate</code></p>
+<h3>7.1 输入</h3>
+<pre><code>{
+  original_text: "原文",
+  imitation_text: "仿写文本",
+  user_answers: {conflict_cause, motivation, value_core},
+  stage: "novice" | "growing" | "mature",
+  previous_failures: 0,
+  allow_threshold_relaxation: false
+}</code></pre>
+</div>
+
+<h3>7.2 ValidationService 处理流程</h3>
+<div class="flow-box ai">
+<ol>
+  <li><strong>门面模式</strong>：<code>ValidationService.check(req)</code> → <code>ValidationAggregator.evaluate(req)</code></li>
+  <li><strong>三路比较器并行运行</strong>：</li>
+</ol>
+
+<table>
+  <tr><th>比较器</th><th>比较维度</th><th>方法</th></tr>
+  <tr><td>SkeletonComparator</td><td>结构相似度</td><td>对比原文/仿写的骨架结构</td></tr>
+  <tr><td>EmotionComparator</td><td>情绪曲线相似度</td><td>对比情绪走向是否一致</td></tr>
+  <tr><td>EmbeddingComparator</td><td>语义相似度</td><td>嵌入向量计算相似度</td></tr>
+</table>
+
+<ol start="3">
+  <li><strong>ValidationAggregator</strong>：汇总三个维度的分数，根据 stage 等级应用不同阈值</li>
+  <li><strong>输出</strong>：{verdict: "green"|"yellow"|"red", conflict_similarity, motivation_similarity, value_similarity, similar_segments[], warnings[]}</li>
+</ol>
+</div>
+
+<h3>7.3 阈值与放松机制</h3>
+<div class="flow-box data">
+<p><code>rule-engine/coolant.py</code> 计算冷却时间：</p>
+<ul>
+  <li><code>previous_failures</code> 累计 → 放宽阈值（<code>allow_threshold_relaxation</code>）</li>
+  <li>连续 3 次失败（2h 内）→ RejectionLoopProbe 告警 → 自动放宽</li>
+  <li>Stage 等级影响阈值：novice 最宽松，mature 最严格</li>
+</ul>
+</div>
+
+<h3>7.4 前端渲染</h3>
+<div class="flow-box">
+<ul>
+  <li><strong>雷达图</strong>：Chart.js 雷达图展示三维相似度（conflict / motivation / value）</li>
+  <li><strong>判定徽章</strong>：green(通过) / yellow(接近) / red(偏离)</li>
+  <li><strong>诊断步骤</strong>：4步诊断流程（问题定位→冲突分析→动机分析→价值分析）</li>
+  <li><strong>相似片段</strong>：列出高相似度片段</li>
+  <li><strong>警告信息</strong>：warnings 数组展示</li>
+</ul>
+</div>
+
+<h3>7.5 失败后引导</h3>
+<div class="flow-box data">
+<p>若判定为 red/yellow，系统可用 <code>prompt_self_reflection</code> prompt 生成 3 个苏格拉底式问题，帮助用户自主找到差异化路径（不直接建议修改）</p>
+</div>
+</div>
+
+<!-- ==================== 辅助系统 ==================== -->
+<div class="phase">
+<h2>辅助系统</h2>
+
+<h3>Probe 监控系统</h3>
+<div class="flow-box data">
+<p><span class="tag tag-api">POST</span> <code>/probe/run?user_id=1</code></p>
+<p>5 个 Guardian 探针，每个监控周期加载 <code>ProbeContext</code> 后运行：</p>
+<table>
+  <tr><th>探针</th><th>监控内容</th><th>告警条件</th><th>严重度</th></tr>
+  <tr><td>RejectionLoopProbe</td><td>连续失败</td><td>2h 内 ≥3 次失败</td><td>warn</td></tr>
+  <tr><td>InspirationPollutionProbe</td><td>灵感库质量</td><td>&gt;30% 条目评分 &lt;0.5</td><td>info</td></tr>
+  <tr><td>SkeletonDiversityProbe</td><td>骨架多样性</td><td>拓扑类型 &lt;4</td><td>info</td></tr>
+  <tr><td>AbuseProbe</td><td>滥用检测</td><td>草稿间相似度 &gt;0.8</td><td>warn</td></tr>
+  <tr><td>RateLimitProbe</td><td>频率限制</td><td>10min 内 &gt;10 次 API + 全红/黄</td><td>critical</td></tr>
+</table>
+</div>
+
+<h3>数据库</h3>
+<div class="flow-box db">
+<p>双实现：<code>SqliteDB</code>（开发）和 <code>PostgresDB</code>（生产），通过 <code>db_from_config()</code> 选择</p>
+<p>表结构：users / sessions / drafts / skeletons / inspirations</p>
+<p>关键操作：</p>
+<ul>
+  <li><code>create_session(user_id, source_title)</code> → 返回 session_id</li>
+  <li><code>update_session_node(session_id, node)</code> → 标记节点完成</li>
+  <li><code>save_draft(session_id, content[:500], verdict)</code> → 保存草稿</li>
+  <li><code>get_probe_context(user_id)</code> → 加载探针上下文</li>
+</ul>
+</div>
+
+<h3>Fallback 降级</h3>
+<div class="flow-box">
+<p>当 LLM 不可用时（无 API Key、LLM 调用失败），系统自动降级：</p>
+<ol>
+  <li><strong>静态 fallback</strong>：<code>FALLBACK</code> 字典（预设数据，所有字段固定值）</li>
+  <li><strong>动态 fallback</strong>：<code>_generate_fallback_dict()</code> 根据输入文本特征生成变体数据
+    <ul>
+      <li>根据关键词猜测题材（科幻/奇幻/都市/古风/悬疑/言情）</li>
+      <li>用 <code>random.seed(hash(text))</code> 生成确定性伪随机数据</li>
+      <li>提取对话、人名，构建 mock 的 emotion_curve/hooks/character_arcs 等</li>
+    </ul>
+  </li>
+</ol>
+</div>
+
+<h3>归一化层</h3>
+<div class="flow-box data">
+<p><code>_normalize_schema(task_name, data)</code> 在返回前端前执行：</p>
+<ul>
+  <li>确保已知数组字段始终为数组（string → split → array）</li>
+  <li>归一化 <code>commercial_rhythm.satisfaction_points</code> 为数组</li>
+  <li>归一化 hooks 中的字符串项为 {position, type} 对象</li>
+  <li>剥离内部元数据字段（<code>_chunk_count</code>, <code>_chunk_size</code>, <code>_synthesized</code>, <code>*_s</code> 收集数组）</li>
+</ul>
+</div>
+
+<h3>SKILL.md（AI 工作流规范）</h3>
+<div class="flow-box">
+<p>位置：<code>~/.workbuddy/skills/deconstruct-workflow/SKILL.md</code></p>
+<p>触发词：拆解/分析/拆文/精读</p>
+<p>内容覆盖：架构概览、分块策略路由、双 prompt 架构、五层+专属层字段规范、合并策略（替换 vs 追加）、归一化规则（中文 key 映射表）、质量验证标准、前端渲染规范、常见问题修复速查</p>
+</div>
+</div>
+
+</div>
+</body>
+</html>

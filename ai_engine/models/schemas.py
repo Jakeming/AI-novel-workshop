@@ -27,6 +27,18 @@ class DeepReadOutput:
     emotion_curve: list[dict]          # [{"position": int, "valence": float, "arousal": float}]
     hooks: list[dict]                  # [{"position": int, "type": str}]
     paragraph_functions: list[dict]    # [{"start": int, "end": int, "function": str}]
+    # 网文专项拆解维度（issue #3）
+    internet_memes: list[dict] = field(default_factory=list)
+    # [{"term": str, "position": int, "explanation": str, "type": str}]
+    story_framework: str = ""           # 故事框架类型：英雄之旅/救猫咪/锁链式/多线叙事等
+    character_arcs: list[dict] = field(default_factory=list)
+    # [{"character": str, "arc_type": str, "description": str}]
+    core_setting: dict = field(default_factory=dict)
+    # {"type": "金手指"|"核心设定", "name": str, "description": str}
+    opening_hook: dict = field(default_factory=dict)
+    # {"type": "悬念/反差/冲突/痛点直击", "description": str, "effectiveness": str}
+    commercial_rhythm: dict = field(default_factory=dict)
+    # {"climax_spacing": str, "satisfaction_points": list[str], "cliffhanger_density": str}
 
 
 @dataclass
@@ -37,6 +49,18 @@ class DeconstructOutput:
     language: str
     portable_logic: list[str]
     specific_elements: list[str]
+    # 网文专项拆解维度（issue #3）
+    internet_memes: list[dict] = field(default_factory=list)
+    # [{"term": str, "type": str, "portable": bool, "explanation": str}]
+    story_framework: str = ""           # 框架类型及变形分析
+    character_arcs: list[dict] = field(default_factory=list)
+    # [{"character": str, "arc_type": str, "completeness": str, "portable_design": str}]
+    core_setting: dict = field(default_factory=dict)
+    # {"type": "金手指"|"核心设定", "design_logic": str, "uniqueness": str}
+    opening_analysis: dict = field(default_factory=dict)
+    # {"hook_type": str, "mechanism": str, "effectiveness": str, "portable_technique": str}
+    commercial_rhythm: dict = field(default_factory=dict)
+    # {"climax_density": str, "satisfaction_pattern": str, "cliffhanger_technique": str}
 
 
 @dataclass

@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>发布管理 — Deconstruct Studio</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f0f2f5; color: #1a1a2e; min-height: 100vh; }
+.app-header { background: white; border-bottom: 1px solid #e0e0e0; padding: 0.75rem 2rem; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 50; }
+.app-header h1 { font-size: 1.1rem; font-weight: 600; }
+.app-header .badge { font-size: 0.7rem; background: #e8f5e9; color: #2e7d32; padding: 0.15rem 0.5rem; border-radius: 999px; }
+.app-header .nav-links { display: flex; gap: 1rem; }
+.app-header .nav-links a { color: #666; text-decoration: none; font-size: 0.85rem; }
+.app-header .nav-links a:hover { color: #4a6cf7; }
+.main { max-width: 1100px; margin: 0 auto; padding: 1.5rem 2rem; }
+.card { background: white; border-radius: 12px; padding: 1.5rem 2rem; box-shadow: 0 1px 3px rgba(0,0,0,0.06); margin-bottom: 1rem; }
+.card h2 { font-size: 1.1rem; margin-bottom: 1rem; display: flex; align-items: center; gap: 0.5rem; }
+.card .desc { color: #666; font-size: 0.85rem; margin-bottom: 1.25rem; line-height: 1.5; }
+.btn { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.5rem 1.25rem; border-radius: 8px; font-size: 0.85rem; font-weight: 500; border: none; cursor: pointer; transition: all 0.15s; }
+.btn-primary { background: #4a6cf7; color: white; }
+.btn-primary:hover { background: #3b5de7; }
+.btn-success { background: #22c55e; color: white; }
+.btn-outline { background: transparent; border: 1.5px solid #d1d5db; color: #374151; }
+.btn-danger { background: #ef4444; color: white; }
+.btn-sm { padding: 0.3rem 0.75rem; font-size: 0.75rem; }
+.btn-ghost { background: transparent; color: #666; border: none; }
+.upload-zone { border: 2px dashed #d1d5db; border-radius: 12px; padding: 2.5rem; text-align: center; cursor: pointer; transition: all 0.2s; margin-bottom: 1rem; }
+.upload-zone:hover { border-color: #4a6cf7; background: #f8f9ff; }
+.upload-zone.has-file { border-color: #22c55e; background: #f0fdf4; border-style: solid; }
+.upload-zone input[type="file"] { display: none; }
+.config-row { display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap; margin-bottom: 1rem; }
+.config-group { display: flex; flex-direction: column; gap: 0.3rem; }
+.config-group label { font-size: 0.75rem; color: #666; font-weight: 500; }
+.config-group input { padding: 0.45rem 0.75rem; border: 1.5px solid #d1d5db; border-radius: 8px; font-size: 0.85rem; outline: none; }
+.config-group input:focus { border-color: #4a6cf7; }
+.config-group .hint { font-size: 0.7rem; color: #999; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+thead th { background: #f8f9fa; padding: 0.6rem 0.75rem; text-align: left; font-weight: 500; color: #666; border-bottom: 2px solid #e5e7eb; font-size: 0.75rem; }
+tbody td { padding: 0.55rem 0.75rem; border-bottom: 1px solid #f0f0f0; }
+.num-cell { text-align: right; font-variant-numeric: tabular-nums; }
+.status-badge { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.7rem; font-weight: 500; }
+.status-ready { background: #eef2ff; color: #4a6cf7; }
+.status-skip { background: #f3f4f6; color: #9ca3af; }
+.status-done { background: #e8f5e9; color: #2e7d32; }
+.status-fail { background: #fef2f2; color: #dc2626; }
+.status-uploading { background: #fef3c7; color: #d97706; }
+.summary-bar { display: flex; gap: 2rem; padding: 1rem 0; border-top: 1px solid #f0f0f0; margin-top: 0.5rem; }
+.summary-item { text-align: center; }
+.summary-item .num { font-size: 1.3rem; font-weight: 600; color: #1a1a2e; }
+.summary-item .label { font-size: 0.7rem; color: #999; }
+.log-area { background: #1a1a2e; color: #e0e0e0; border-radius: 8px; padding: 1rem; font-family: monospace; font-size: 0.75rem; max-height: 300px; overflow-y: auto; line-height: 1.7; }
+.log-area .log-info { color: #60a5fa; }
+.log-area .log-ok { color: #34d399; }
+.log-area .log-err { color: #f87171; }
+.log-area .log-warn { color: #fbbf24; }
+.hidden { display: none; }
+.flex { display: flex; gap: 0.5rem; align-items: center; }
+.mt-1 { margin-top: 1rem; }
+.mb-1 { margin-bottom: 1rem; }
+.tab-bar { display: flex; gap: 0; border-bottom: 2px solid #e5e7eb; margin-bottom: 1.5rem; }
+.tab-item { padding: 0.6rem 1.25rem; font-size: 0.85rem; color: #666; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -2px; }
+.tab-item:hover { color: #4a6cf7; }
+.tab-item.active { color: #4a6cf7; border-bottom-color: #4a6cf7; font-weight: 500; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.fade-in { animation: fadeIn 0.25s ease; }
+</style>
+</head>
+<body>
+<div class="app-header">
+  <h1>Deconstruct Studio <span class="badge">发布管理</span></h1>
+  <div class="nav-links">
+    <a href="/app">工作台</a>
+    <a href="#" class="active">发布管理</a>
+  </div>
+</div>
+<div class="main">
+<div class="tab-bar">
+  <div class="tab-item active" onclick="switchTab('upload')">上传章节</div>
+  <div class="tab-item" onclick="switchTab('queue')">发布队列</div>
+  <div class="tab-item" onclick="switchTab('cookies')">Cookie管理</div>
+</div>
+
+<!-- Upload tab -->
+<div id="tab-upload">
+<div class="card">
+  <h2>选择章节文件</h2>
+  <div class="desc">上传TXT格式的章节文件，自动去除创作备注</div>
+  <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()">
+    <div id="uploadIcon">&#128193;</div>
+    <div id="uploadText">点击上传或拖拽TXT文件到这里</div>
+    <div class="filename hidden" id="fileName"></div>
+    <input type="file" id="fileInput" accept=".txt" onchange="handleFile(event)">
+  </div>
+  <div class="config-row">
+    <div class="config-group">
+      <label>页面当前章号</label>
+      <input type="number" id="currentChapter" value="187" min="0">
+      <span class="hint">上传从当前章+1开始</span>
+    </div>
+    <div class="config-group">
+      <label>跳过前N章</label>
+      <input type="number" id="skipCount" value="1" min="0">
+      <span class="hint">文件开头已发布章节数</span>
+    </div>
+    <div class="config-group">
+      <label>每天发布章数</label>
+      <input type="number" id="dailyChapters" value="2" min="1" style="width:80px;">
+    </div>
+    <div class="config-group">
+      <label>小说ID</label>
+      <input type="text" id="novelId" value="7616264783909620798" style="width:150px;">
+    </div>
+    <button class="btn btn-primary" id="parseBtn" onclick="parseFile()" disabled>解析预览</button>
+  </div>
+  <div class="config-row" style="border-top:1px solid #f0f0f0;padding-top:1rem;">
+    <div class="config-group">
+      <label>定时发布（选填）</label>
+      <input type="time" id="dailyPublishTime" value="18:00">
+      <span class="hint">留空=立即发布</span>
+    </div>
+    <div class="config-group">
+      <label>起始日期</label>
+      <input type="date" id="publishStartDate">
+      <span class="hint">默认今天</span>
+    </div>
+    <div class="config-group" style="flex:1;">
+      <label>作者有话说</label>
+      <input type="text" id="authorNoteInput" placeholder="求推荐票！" style="width:100%;">
+    </div>
+  </div>
+</div>
+
+<div id="previewArea" class="hidden">
+<div class="card">
+  <h2>章节预览 <span class="tag" id="summaryTag">等待解析</span></h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th>#</th><th>上传章号</th><th>标题</th><th class="num-cell">字数</th><th>状态</th>
+      </tr></thead>
+      <tbody id="previewTable"></tbody>
+    </table>
+  </div>
+  <div class="summary-bar hidden" id="summaryBar">
+    <div class="summary-item"><div class="num" id="statUpload">0</div><div class="label">待上传</div></div>
+    <div class="summary-item"><div class="num" id="statSkip">0</div><div class="label">跳过</div></div>
+    <div class="summary-item"><div class="num" id="statWords">0</div><div class="label">总字数</div></div>
+  </div>
+  <div class="flex mt-1">
+    <button class="btn btn-outline" onclick="parseFile()">重新解析</button>
+    <button class="btn btn-success" id="publishBtn" onclick="startPublish()">开始发布</button>
+  </div>
+</div>
+<div class="card hidden" id="logCard">
+  <h2>发布日志</h2>
+  <div class="log-area" id="logArea"></div>
+</div>
+</div>
+</div>
+
+<!-- Queue tab -->
+<div id="tab-queue" class="hidden">
+<div class="card">
+  <h2>发布队列</h2>
+  <div class="flex mb-1">
+    <button class="btn btn-outline btn-sm" onclick="refreshQueue()">刷新</button>
+    <button class="btn btn-danger btn-sm" onclick="clearQueue()">清除已完成/失败</button>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr>
+        <th>任务ID</th><th>章节</th><th>状态</th><th>时间</th><th>操作</th>
+      </tr></thead>
+      <tbody id="queueTable">
+        <tr><td colspan="5" style="text-align:center;color:#999;">点击刷新查看</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+<div class="card">
+  <h2>队列统计</h2>
+  <div id="statsContent" style="color:#999;">点击刷新</div>
+</div>
+</div>
+
+<!-- Cookies tab -->
+<div id="tab-cookies" class="hidden">
+<div class="card">
+  <h2>平台配置</h2>
+  <div class="desc">配置发布目标平台地址和登录Cookie</div>
+  <div class="config-row">
+    <div class="config-group" style="flex:1;">
+      <label>网页地址</label>
+      <input type="url" id="platformUrl" value="https://fanqienovel.com/main/writer/" style="width:100%;">
+    </div>
+  </div>
+  <div class="config-row">
+    <div class="config-group" style="flex:1;">
+      <label>Cookie（从浏览器复制后粘贴）</label>
+      <textarea id="cookieInput" rows="4" style="width:100%;padding:0.5rem;border:1.5px solid #d1d5db;border-radius:8px;font-size:0.8rem;font-family:monospace;" placeholder="粘贴Cookie字符串"></textarea>
+    </div>
+  </div>
+  <div class="flex">
+    <button class="btn btn-primary btn-sm" onclick="saveCookies()">保存Cookie</button>
+    <button class="btn btn-outline btn-sm" onclick="checkCookies()">检查有效性</button>
+  </div>
+  <div id="cookieStatus" class="mt-1" style="font-size:0.85rem;"></div>
+</div>
+</div>
+
+</div>
+
+<script>
+var parsedChapters = [];
+
+// ====== Tab ======
+function switchTab(name) {
+  document.querySelectorAll('.tab-item').forEach(function(t) { t.classList.remove('active'); });
+  event.target.classList.add('active');
+  ['upload','queue','cookies'].forEach(function(t) {
+    document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+  });
+  if (name === 'queue') refreshQueue();
+}
+
+// ====== File ======
+function handleFile(ev) {
+  var file = ev.target.files[0];
+  if (!file) return;
+  document.getElementById('uploadIcon').textContent = '📄';
+  document.getElementById('uploadText').textContent = '已选择:';
+  document.getElementById('fileName').textContent = file.name;
+  document.getElementById('fileName').classList.remove('hidden');
+  document.getElementById('uploadZone').classList.add('has-file');
+  document.getElementById('parseBtn').disabled = false;
+}
+
+function parseChapters(text) {
+  var chapters = [], lines = text.split('\n'), current = null, inBody = false;
+  for (var i = 0; i < lines.length; i++) {
+    var s = lines[i].trim();
+    if (!s) continue;
+    var m = s.match(/^第\s*(\d+)\s*章\s*(.*?)$/);
+    if (m) {
+      if (current) chapters.push(current);
+      current = { fileChapter: parseInt(m[1]), title: m[2].trim(), bodyLines: [], inBody: false };
+      inBody = false; continue;
+    }
+    if (!current) continue;
+    if (s === '正文') { current.inBody = true; inBody = true; continue; }
+    if (inBody && current.inBody) {
+      if (s.match(/^[━═\-*]{3,}$/)) continue;
+      current.bodyLines.push(lines[i]);
+    }
+  }
+  if (current) chapters.push(current);
+  chapters.forEach(function(ch) {
+    var body = ch.bodyLines.join('\n').replace(/——/g, ' — ').replace(/\n{3,}/g, '\n\n').trim();
+    // 句号即换行：每个句号后加换行
+    body = body.replace(/。/g, '。\n');
+    // 清理多余空行
+    body = body.replace(/\n{3,}/g, '\n\n').trim();
+    ch.body = body;
+    ch.wordCount = (body.match(/[一-鿿]/g) || []).length;
+    delete ch.bodyLines;
+  });
+  return chapters;
+}
+
+function parseFile() {
+  var file = document.getElementById('fileInput').files[0];
+  if (!file) { alert('请先选择文件'); return; }
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    var chapters = parseChapters(e.target.result);
+    if (chapters.length === 0) { alert('未解析到章节'); return; }
+    var skipN = parseInt(document.getElementById('skipCount').value) || 0;
+    var currentCh = parseInt(document.getElementById('currentChapter').value) || 0;
+    var startCh = currentCh + 1;
+    chapters.forEach(function(ch, i) {
+      ch.skip = i < skipN;
+      ch.uploadChapter = ch.skip ? 0 : startCh + (i - skipN);
+      ch.status = ch.skip ? 'skip' : 'ready';
+    });
+    parsedChapters = chapters;
+    renderPreview(chapters, skipN, startCh);
+    document.getElementById('previewArea').classList.remove('hidden');
+    document.getElementById('summaryTag').textContent = chapters.length + ' 章';
+  };
+  reader.readAsText(file, 'UTF-8');
+}
+
+function renderPreview(chapters, skipN, startCh) {
+  var html = '', upload = 0, skipc = 0, words = 0;
+  chapters.forEach(function(ch, i) {
+    var isSkip = i < skipN;
+    var chNum = isSkip ? '-' : startCh + (i - skipN);
+    var sc = isSkip ? 'status-skip' : 'status-ready';
+    var st = isSkip ? '已跳过' : '待上传';
+    html += '<tr class="' + (isSkip ? 'skipped' : '') + '">' +
+      '<td>' + (i + 1) + '</td>' +
+      '<td>' + (isSkip ? '-' : chNum) + '</td>' +
+      '<td>' + escHtml(ch.title) + '</td>' +
+      '<td class="num-cell">' + ch.wordCount + '</td>' +
+      '<td><span class="status-badge ' + sc + '">' + st + '</span></td></tr>';
+    if (isSkip) skipc++; else { upload++; words += ch.wordCount; }
+  });
+  document.getElementById('previewTable').innerHTML = html;
+  document.getElementById('summaryBar').classList.remove('hidden');
+  document.getElementById('statUpload').textContent = upload;
+  document.getElementById('statSkip').textContent = skipc;
+  document.getElementById('statWords').textContent = words.toLocaleString();
+  document.getElementById('publishBtn').disabled = (upload === 0);
+  document.getElementById('logCard').classList.add('hidden');
+}
+
+function escHtml(s) {
+  var d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+// ====== Publish ======
+async function startPublish() {
+  var toUpload = parsedChapters.filter(function(ch) { return !ch.skip; });
+  if (toUpload.length === 0) { alert('没有待上传的章节'); return; }
+  if (!confirm('确认发布 ' + toUpload.length + ' 章？')) return;
+
+  document.getElementById('logCard').classList.remove('hidden');
+  var logArea = document.getElementById('logArea');
+  logArea.innerHTML = '';
+  addLog('info', '准备发布 ' + toUpload.length + ' 章...');
+
+  var dailyTime = document.getElementById('dailyPublishTime').value;
+  var startDate = document.getElementById('publishStartDate').value;
+  var dailyCh = parseInt(document.getElementById('dailyChapters').value) || 2;
+  var authorNote = document.getElementById('authorNoteInput').value.trim();
+
+  var scheduled = [];
+  if (dailyTime) {
+    var baseDate = startDate || new Date().toISOString().split('T')[0];
+    for (var i = 0; i < toUpload.length; i++) {
+      var d = new Date(baseDate + 'T' + dailyTime);
+      if (dailyCh > 0) d.setDate(d.getDate() + Math.floor(i / dailyCh));
+      scheduled.push({ idx: i, title: '第' + toUpload[i].uploadChapter + '章 ' + toUpload[i].title, content: toUpload[i].body, scheduled_at: d.toISOString() });
+    }
+    addLog('info', '定时: ' + baseDate + ' ' + dailyTime + ', 每天' + dailyCh + '章, ' + toUpload.length + '章');
+  } else {
+    toUpload.forEach(function(ch, i) {
+      scheduled.push({ idx: i, title: '第' + ch.uploadChapter + '章 ' + ch.title, content: ch.body, scheduled_at: null });
+    });
+    addLog('info', '立即发布 ' + toUpload.length + ' 章');
+  }
+
+  var hasFailure = false;
+  for (var i = 0; i < scheduled.length; i++) {
+    var ch = scheduled[i];
+    if (hasFailure) {
+      addLog('warn', '跳过 ' + ch.title + ' (前序失败)');
+      updateRowStatus(toUpload[ch.idx], 'skip');
+      continue;
+    }
+    var label = ch.scheduled_at ? ' ' + new Date(ch.scheduled_at).toLocaleString() : '';
+    addLog('info', '-> ' + ch.title + label);
+    updateRowStatus(toUpload[ch.idx], 'uploading');
+
+    try {
+      var resp = await fetch('/api/publish/execute', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          platform: 'fanqie',
+          novel_title: document.getElementById('novelId').value,
+          chapter_title: ch.title,
+          chapter_content: ch.content,
+          scheduled_at: ch.scheduled_at,
+          author_note_after: authorNote
+        })
+      });
+      var data = await resp.json();
+      if (data.status === 'success') {
+        toUpload[ch.idx].taskId = 'ok';
+        updateRowStatus(toUpload[ch.idx], 'done');
+        addLog('ok', ch.title + ' 发布成功 (' + (data.elapsed_seconds||0) + 's)');
+      } else {
+        addLog('err', ch.title + ' 失败: ' + (data.error_message||''));
+        updateRowStatus(toUpload[ch.idx], 'fail');
+        hasFailure = true;
+        addLog('warn', '后续章节已跳过');
+      }
+    } catch (err) {
+      addLog('err', ch.title + ' 网络错误: ' + err.message);
+      updateRowStatus(toUpload[ch.idx], 'fail');
+      hasFailure = true;
+      addLog('warn', '后续章节已跳过');
+    }
+  }
+
+  addLog('ok', '完成: ' + scheduled.filter(function(_,i){return toUpload[i].taskId}).length + '/' + scheduled.length + ' 章');
+}
+
+function updateRowStatus(ch, status) {
+  ch.status = status;
+  var rows = document.querySelectorAll('#previewTable tr');
+  var idx = parsedChapters.indexOf(ch);
+  if (idx < 0 || !rows[idx]) return;
+  var badge = rows[idx].querySelector('.status-badge');
+  if (!badge) return;
+  var map = { uploading: ['status-uploading','发布中'], done: ['status-done','已发布'], fail: ['status-fail','失败'], ready: ['status-ready','待上传'], skip: ['status-skip','已跳过'] };
+  var m = map[status] || ['', status];
+  badge.className = 'status-badge ' + m[0];
+  badge.textContent = m[1];
+}
+
+function addLog(type, msg) {
+  var area = document.getElementById('logArea');
+  var cls = { info: 'log-info', ok: 'log-ok', err: 'log-err', warn: 'log-warn' }[type] || '';
+  area.innerHTML += '<div class="' + cls + '">' + escHtml(msg) + '</div>';
+  area.scrollTop = area.scrollHeight;
+}
+
+// ====== Queue ======
+async function refreshQueue() {
+  var tbody = document.getElementById('queueTable');
+  tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">加载中...</td></tr>';
+  try {
+    var sr = await fetch('/api/publish/stats');
+    if (sr.ok) {
+      var stats = await sr.json();
+      document.getElementById('statsContent').innerHTML = 
+        '<span>' + (stats.total||0) + ' 总, ' + (stats.pending||0) + ' 等待, ' + 
+        (stats.publishing||0) + ' 发布中, ' + (stats.success||0) + ' 完成, ' + 
+        (stats.failed||0) + ' 失败, ' + (stats.scheduled||0) + ' 定时</span>';
+    }
+    var tr = await fetch('/api/publish/tasks?limit=20');
+    if (tr.ok) {
+      var tasks = await tr.json();
+      if (tasks.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#999;">暂无任务</td></tr>';
+        return;
+      }
+      var html = '';
+      for (var i = 0; i < tasks.length; i++) {
+        var t = tasks[i];
+        var sm = { pending: ['status-ready','等待'], publishing: ['status-uploading','发布中'], success: ['status-done','完成'], failed: ['status-fail','失败'], cancelled: ['status-skip','已取消'] };
+        var sc = sm[t.status] || ['', t.status];
+        var cc = t.status === 'pending' || t.status === 'publishing';
+        html += '<tr><td style="font-size:0.75rem;">' + (t.task_id ? t.task_id.slice(0,8) : '') + '..</td>' +
+          '<td>' + escHtml(t.chapter_title||'') + '</td>' +
+          '<td><span class="status-badge ' + sc[0] + '">' + sc[1] + '</span></td>' +
+          '<td style="font-size:0.75rem;color:#999;">' + (t.created_at ? new Date(t.created_at).toLocaleString() : '-') + '</td>' +
+          '<td>' + (cc ? '<button class="btn btn-danger btn-sm" onclick="cancelTask(\'' + t.task_id + '\')">取消</button>' : '') + '</td></tr>';
+      }
+      tbody.innerHTML = html;
+    }
+  } catch (e) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#f87171;">连接失败</td></tr>';
+  }
+}
+
+async function cancelTask(id) {
+  if (!confirm('确认取消？')) return;
+  try {
+    await fetch('/api/publish/tasks/' + id + '/cancel', { method: 'POST' });
+    refreshQueue();
+  } catch (e) { alert('取消失败'); }
+}
+
+async function clearQueue() {
+  if (!confirm('确认清除已完成/失败的任务？')) return;
+  try {
+    var r = await fetch('/api/publish/tasks/clear', { method: 'POST' });
+    if (r.ok) { var d = await r.json(); alert('已清除 ' + d.cleared + ' 个'); refreshQueue(); }
+  } catch (e) { alert('清除失败'); }
+}
+
+// ====== Cookies ======
+function parseCookies(text) {
+  text = text.trim();
+  try { var p = JSON.parse(text); if (Array.isArray(p) && p.length && p[0].name) return p; } catch(e) {}
+  var pairs = text.split(';').map(function(s){return s.trim()}).filter(Boolean);
+  if (!pairs.length || !pairs[0].includes('=')) return null;
+  var cookies = [];
+  for (var i = 0; i < pairs.length; i++) {
+    var eq = pairs[i].indexOf('=');
+    if (eq < 0) continue;
+    var name = pairs[i].substring(0, eq).trim();
+    var val = pairs[i].substring(eq + 1).trim();
+    if (name) cookies.push({ name: name, value: val, domain: '.fanqienovel.com', path: '/' });
+  }
+  return cookies.length ? cookies : null;
+}
+
+async function saveCookies() {
+  var text = document.getElementById('cookieInput').value.trim();
+  var url = document.getElementById('platformUrl').value.trim();
+  var st = document.getElementById('cookieStatus');
+  if (!text) { alert('请输入Cookie'); return; }
+  var cookies = parseCookies(text);
+  if (!cookies) { alert('Cookie格式无法解析'); return; }
+  st.innerHTML = '<span style="color:#999;">保存中...</span>';
+  try {
+    var r = await fetch('/api/publish/cookies', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ platform: 'fanqie', cookies: cookies, user_agent: url })
+    });
+    var d = await r.json();
+    st.innerHTML = d.status === 'saved'
+      ? '<span style="color:#22c55e;">已保存 (' + cookies.length + ' 条)</span>'
+      : '<span style="color:#f87171;">保存失败: ' + (d.error||'') + '</span>';
+  } catch(e) {
+    st.innerHTML = '<span style="color:#f87171;">网络错误: ' + e.message + '</span>';
+  }
+}
+
+async function checkCookies() {
+  var st = document.getElementById('cookieStatus');
+  st.innerHTML = '<span style="color:#999;">检查中...</span>';
+  var eps = [
+    { url: '/api/publish/cookies/fanqie/valid', fn: function(d) { return d.valid ? '<span style="color:#22c55e;">Cookie有效 (' + (d.cookie_count||0) + ' 条)</span>' : '<span style="color:#f87171;">' + (d.message||'无效') + '</span>'; } },
+    { url: '/api/publish/cookies/fanqie', fn: function(d) {
+      if (d.user_agent && d.user_agent.indexOf('http') === 0) document.getElementById('platformUrl').value = d.user_agent;
+      return '<span style="color:#999;">' + (d.cookie_count||0) + ' 条' + (d.is_expired ? ', 已过期' : '') + '</span>';
+    } }
+  ];
+  for (var i = 0; i < eps.length; i++) {
+    try {
+      var r = await fetch(eps[i].url, { signal: AbortSignal.timeout(5000) });
+      if (r.ok) { var d = await r.json(); st.innerHTML = eps[i].fn(d); return; }
+    } catch(e) {}
+  }
+  st.innerHTML = '<span style="color:#f87171;">发布模块未就绪</span>';
+}
+
+// ====== Init ======
+(function() {
+  var di = document.getElementById('publishStartDate');
+  if (di && !di.value) {
+    var t = new Date();
+    di.value = t.getFullYear() + '-' + String(t.getMonth()+1).padStart(2,'0') + '-' + String(t.getDate()).padStart(2,'0');
+  }
+})();
+
+window.addEventListener('DOMContentLoaded', async function() {
+  try {
+    var r = await fetch('/api/publish/cookies/fanqie', { signal: AbortSignal.timeout(3000) });
+    if (r.ok) {
+      var d = await r.json();
+      if (d.user_agent && d.user_agent.indexOf('http') === 0) document.getElementById('platformUrl').value = d.user_agent;
+    }
+  } catch(e) {}
+});
+</script>
+</body>
+</html>
