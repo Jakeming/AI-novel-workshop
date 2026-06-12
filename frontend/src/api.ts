@@ -353,13 +353,26 @@ async function _fetch<T>(
 
 // ── Public API ──
 
+/** Get LLM config from window settings (if user configured in UI) */
+function _getLlmConfig(): Record<string, unknown> {
+  const settings = (window as any).__llmSettings;
+  if (!settings || !settings.api_key) return {};
+  return {
+    api_key: settings.api_key,
+    base_url: settings.base_url || "https://api.openai.com/v1",
+    model: settings.model || "gpt-4",
+    mode: settings.mode || "api",  // 'api' | 'browser' | 'fallback'
+  };
+}
+
 export const API = {
   /** Node 2: AI deep reading */
   deepRead(text: string, stage: string): Promise<DeepReadResponse | null> {
     return _fetch<DeepReadResponse>("POST", "/api/deep-read", {
       original_text: text,
       stage,
-    } satisfies DeepReadRequest);
+      llm_config: _getLlmConfig(),
+    });
   },
 
   /** Node 3: Layered deconstruction */
@@ -367,14 +380,16 @@ export const API = {
     return _fetch<DeconstructResponse>("POST", "/api/deconstruct", {
       original_text: text,
       stage,
-    } satisfies DeconstructRequest);
+      llm_config: _getLlmConfig(),
+    });
   },
 
   /** Node 4 helper: strip test (cross-genre rewrite) */
   stripTest(element: string): Promise<StripTestResponse | null> {
     return _fetch<StripTestResponse>("POST", "/api/strip-test", {
       specific_element: element,
-    } satisfies StripTestRequest);
+      llm_config: _getLlmConfig(),
+    });
   },
 
   /** Node 5: Narrative skeleton */
@@ -385,7 +400,8 @@ export const API = {
     return _fetch<MapSkeletonResponse>("POST", "/api/map-skeleton", {
       original_text: text,
       user_answers: answers,
-    } satisfies MapSkeletonRequest);
+      llm_config: _getLlmConfig(),
+    });
   },
 
   /** Node 7: Similarity validation */
@@ -398,7 +414,8 @@ export const API = {
     return _fetch<MacroAnalysisResponse>("POST", "/api/macro-analysis", {
       original_text: text,
       stage,
-    } satisfies MacroAnalysisRequest, 120_000);  // 大文本可能需要更长时间
+      llm_config: _getLlmConfig(),
+    }, 120_000);  // 大文本可能需要更长时间
   },
 
   /** v2.0 Step 1 SSE: 宏观分析流式进度 */
@@ -409,7 +426,8 @@ export const API = {
     return _fetch<ChapterDeconstructResponse>("POST", "/api/chapter-deconstruct", {
       original_text: text,
       stage,
-    } satisfies ChapterDeconstructRequest, 120_000);
+      llm_config: _getLlmConfig(),
+    }, 120_000);
   },
 
   /** v2.0 Step 2 SSE: 逐章拆解流式进度 */

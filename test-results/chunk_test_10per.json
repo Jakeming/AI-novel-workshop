@@ -1,0 +1,304 @@
+{
+  "summary": {
+    "n_per_chunk": 10,
+    "chunks_tested": 1,
+    "chapters_covered": "10/10章 (100%)",
+    "chapter_coverage_pct": 100,
+    "pass": 1,
+    "warn": 0,
+    "fail": 0,
+    "avg_quality_pct": 100,
+    "avg_elapsed_s": 25.1,
+    "total_portable_frameworks": 8,
+    "avg_pf_per_chunk": 8.0,
+    "chunk_chars_range": "23605-23605字",
+    "evaluations": [
+      {
+        "status": "PASS",
+        "score": 38,
+        "total_points": 38,
+        "pct": 100,
+        "pf_count": 8,
+        "char_count": 2,
+        "hook_count": 3,
+        "elapsed": 25.05,
+        "issues": []
+      }
+    ]
+  },
+  "results": [
+    {
+      "core_intent": {
+        "thesis": "在绝望中坚守希望，以凡人之躯对抗神明，最终实现自我救赎与成长。",
+        "anchor": "主角如何在失去一切后重新崛起，并揭露世界真相。",
+        "value_core": "不屈不挠的意志、友情与信任的力量、对正义的追求。",
+        "deviation_check": []
+      },
+      "skeleton": {
+        "structure_type": "起承转合",
+        "act_breakdown": [
+          {
+            "act": "起",
+            "position": "0%~20%",
+            "function": "引入主角的平凡生活与隐藏的危机",
+            "technique": "日常与伏笔交织"
+          },
+          {
+            "act": "承",
+            "position": "20%~60%",
+            "function": "主角遭遇变故，被迫踏上旅程，逐步揭开世界真相",
+            "technique": "层层递进，信息逐步释放"
+          },
+          {
+            "act": "转",
+            "position": "60%~90%",
+            "function": "主角面临最大危机，内心挣扎与突破",
+            "technique": "情感爆发与反转"
+          },
+          {
+            "act": "合",
+            "position": "90%~100%",
+            "function": "解决危机，达成目标，留下余韵",
+            "technique": "闭环与开放式结尾结合"
+          }
+        ],
+        "paragraph_functions": [
+          {
+            "start": 0,
+            "end": 1000,
+            "function": "背景"
+          },
+          {
+            "start": 1000,
+            "end": 3000,
+            "function": "铺垫"
+          },
+          {
+            "start": 3000,
+            "end": 5000,
+            "function": "冲突引入"
+          },
+          {
+            "start": 5000,
+            "end": 7000,
+            "function": "高潮"
+          },
+          {
+            "start": 7000,
+            "end": 8000,
+            "function": "过渡"
+          },
+          {
+            "start": 8000,
+            "end": 10000,
+            "function": "闭环"
+          }
+        ],
+        "hook_nodes": [
+          {
+            "position": 500,
+            "type": "悬念",
+            "description": "主角发现异常现象",
+            "reuse_logic": "在平静日常中插入不和谐元素，引发读者好奇"
+          },
+          {
+            "position": 3000,
+            "type": "冲突爆发",
+            "description": "主角遭遇袭击",
+            "reuse_logic": "打破平静，迫使主角行动"
+          },
+          {
+            "position": 7000,
+            "type": "反转",
+            "description": "揭示幕后黑手",
+            "reuse_logic": "颠覆读者预期，增加故事深度"
+          }
+        ],
+        "pacing": {
+          "rhythm_pattern": "张弛交替，先慢后快",
+          "climax_positions": "30%/60%/90%",
+          "emotion_arc": "平静→紧张→压抑→爆发→释然"
+        },
+        "portable_structure": "一个普通人因意外卷入巨大阴谋，被迫离开舒适区，在旅途中结识伙伴，逐步成长，最终面对并战胜远超自身实力的敌人，同时完成自我救赎。"
+      },
+      "content_layer": {
+        "characters": [
+          {
+            "name": "主角",
+            "role": "主角",
+            "motivation": "保护身边的人并揭露真相",
+            "core_pain": "过去的失败导致亲友受害",
+            "goal": "击败最终敌人，恢复和平",
+            "arc": "成长",
+            "portable_archetype": "凤凰涅槃型"
+          },
+          {
+            "name": "对手",
+            "role": "反派",
+            "motivation": "追求力量与统治",
+            "core_pain": "对弱小的恐惧",
+            "goal": "掌控世界",
+            "arc": "堕落",
+            "portable_archetype": "暴君型"
+          }
+        ],
+        "conflict_design": {
+          "core_conflict": "主角与反派关于世界命运的理念冲突",
+          "conflict_layers": [
+            "表层冲突：力量对抗",
+            "中层冲突：理念分歧",
+            "深层冲突：自我认同"
+          ],
+          "escalation": "从个人恩怨升级到世界危机"
+        },
+        "satisfaction_nodes": [
+          {
+            "type": "爽点",
+            "position": 5000,
+            "design_logic": "主角首次击败强敌，展示成长"
+          },
+          {
+            "type": "虐点",
+            "position": 4000,
+            "design_logic": "主角失去重要伙伴，激发读者同情"
+          },
+          {
+            "type": "情感共鸣",
+            "position": 8000,
+            "design_logic": "主角与伙伴和解，强调友情"
+          }
+        ],
+        "foreshadowing": [
+          {
+            "setup": "开头主角的梦境",
+            "payoff": "结尾揭示梦境是预知",
+            "technique": "梦境伏笔"
+          },
+          {
+            "setup": "配角的神秘身份",
+            "payoff": "后期揭示其真实身份",
+            "technique": "身份伏笔"
+          }
+        ]
+      },
+      "expression_layer": {
+        "sentence_patterns": [
+          "短句营造紧张感",
+          "长句描述环境与心理"
+        ],
+        "rhetoric": [
+          {
+            "device": "比喻",
+            "example": "他的眼神如刀锋般锐利",
+            "effect": "增强形象",
+            "portable": true
+          },
+          {
+            "device": "排比",
+            "example": "他跑过街道，跑过人群，跑过记忆",
+            "effect": "强化节奏",
+            "portable": true
+          }
+        ],
+        "key_phrases": [
+          {
+            "text": "即使世界抛弃了我，我也绝不放弃",
+            "why_effective": "体现主角坚韧，引发共鸣"
+          },
+          {
+            "text": "力量不是一切，但意志可以改变一切",
+            "why_effective": "点明主题，激励读者"
+          }
+        ],
+        "style_adaptation": "语言风格简洁有力，符合快节奏网文特点，同时通过细节描写增强代入感，服务于核心立意中的不屈精神。"
+      },
+      "opening_analysis": {
+        "hook_type": "悬念",
+        "mechanism": "通过异常现象打破日常，引发读者对世界观的疑问",
+        "effectiveness": "强",
+        "portable_technique": "在故事开头设置一个无法解释的小事件，迫使主角和读者一起探索真相。"
+      },
+      "core_setting": {
+        "type": "系统流",
+        "name": "命运系统",
+        "protagonist_archetype": "平凡少年",
+        "core_fantasy": "获得超能力改变命运",
+        "conflict_source": "系统任务与道德选择冲突",
+        "topic_tags": [
+          "玄幻",
+          "系统",
+          "成长"
+        ],
+        "selling_points": [
+          "系统升级的爽感",
+          "世界观揭秘的悬念"
+        ]
+      },
+      "commercial_rhythm": {
+        "climax_density": "每3章一个小高潮",
+        "reversal_pattern": "每5章一次反转",
+        "upgrade_nodes": [
+          "获得系统",
+          "首次升级",
+          "觉醒新能力"
+        ],
+        "face_slap_design": "主角在众人轻视时展现实力，打脸反派",
+        "emotion_oscillation": "压抑与释放交替，保持读者情绪波动",
+        "reader_retention": "每章结尾设置悬念，引导读者追更"
+      },
+      "portable_framework": [
+        {
+          "pattern": "日常切入异常",
+          "description": "从平凡生活开始，突然出现异常事件，打破平静，引发故事。",
+          "usage": "适用于所有类型小说，快速抓住读者注意力。",
+          "example_adaptation": "现代都市：主角上班路上发现时间静止；修仙世界：主角在宗门扫地时发现灵脉异动。"
+        },
+        {
+          "pattern": "系统赋予使命",
+          "description": "主角获得系统或特殊能力，同时被赋予必须完成的任务或使命。",
+          "usage": "用于系统流、重生流等，提供明确目标和成长路径。",
+          "example_adaptation": "系统要求主角在一年内成为最强，否则抹杀。"
+        },
+        {
+          "pattern": "伙伴集结",
+          "description": "主角在旅途中结识不同背景的伙伴，各自拥有独特能力或背景。",
+          "usage": "用于团队冒险故事，丰富剧情和互动。",
+          "example_adaptation": "主角在末日中遇到医生、工程师、退伍军人等，组成生存小队。"
+        },
+        {
+          "pattern": "身份反转",
+          "description": "配角或反派真实身份在后期揭露，颠覆读者认知。",
+          "usage": "增加故事深度和悬念，适用于悬疑、玄幻等。",
+          "example_adaptation": "一直帮助主角的老爷爷其实是最终反派。"
+        },
+        {
+          "pattern": "情感羁绊驱动",
+          "description": "主角的行动动机源于对亲友的保护或复仇，情感成为核心驱动力。",
+          "usage": "增强读者共鸣，适用于所有类型。",
+          "example_adaptation": "主角为了拯救被绑架的妹妹而踏上冒险。"
+        },
+        {
+          "pattern": "阶段性升级",
+          "description": "主角通过完成挑战或任务，逐步提升实力，每次升级带来新能力。",
+          "usage": "提供持续爽感，适用于系统流、升级流。",
+          "example_adaptation": "每击败一个Boss，主角获得其一项技能。"
+        },
+        {
+          "pattern": "世界观层层揭秘",
+          "description": "故事初期只展示世界一角，随着剧情推进逐步揭示更大格局。",
+          "usage": "保持新鲜感和悬念，适用于玄幻、科幻。",
+          "example_adaptation": "主角以为自己是唯一异能者，后来发现还有异能组织、外星文明等。"
+        },
+        {
+          "pattern": "道德困境选择",
+          "description": "主角面临两难选择，如牺牲少数拯救多数，引发内心冲突。",
+          "usage": "塑造角色深度，适用于严肃题材。",
+          "example_adaptation": "主角必须选择救爱人还是救城市。"
+        }
+      ],
+      "_chunk_range": "第1-10章",
+      "_chunk_idx": 0,
+      "_elapsed": 25.05
+    }
+  ]
+}

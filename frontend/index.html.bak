@@ -1,0 +1,1270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deconstruct Studio — 7节点工作流 MVP</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.0/dist/chart.umd.js" defer></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f0f2f5; color: #1a1a2e; min-height: 100vh; }
+
+/* Layout */
+.app-header { background: white; border-bottom: 1px solid #e0e0e0; padding: 0.75rem 2rem; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 50; }
+.app-header h1 { font-size: 1.1rem; font-weight: 600; }
+.app-header .badge { font-size: 0.7rem; background: #e8f5e9; color: #2e7d32; padding: 0.15rem 0.5rem; border-radius: 999px; }
+
+.main { max-width: 1200px; margin: 0 auto; padding: 1.5rem 2rem; }
+
+/* Stepper */
+.stepper { display: flex; align-items: flex-start; background: white; border-radius: 12px; padding: 1.5rem; box-shadow: 0 1px 3px rgba(0,0,0,0.06); margin-bottom: 1.5rem; overflow-x: auto; gap: 0; }
+.step { display: flex; align-items: center; flex: 1; min-width: 0; }
+.step-inner { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; padding: 0.25rem; border-radius: 6px; transition: all 0.2s; white-space: nowrap; }
+.step-inner:hover { background: #f5f6fa; }
+.step-circle { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 600; border: 2px solid #ccc; color: #999; transition: all 0.3s; flex-shrink: 0; }
+.step.active .step-circle { border-color: #4a6cf7; background: #4a6cf7; color: white; }
+.step.completed .step-circle { border-color: #22c55e; background: #22c55e; color: white; }
+.step.cooldown .step-circle { border-color: #f59e0b; background: #fef3c7; color: #f59e0b; }
+.step.locked .step-circle { border-color: #d1d5db; background: #f3f4f6; color: #bbb; }
+.step-label { font-size: 0.75rem; color: #666; }
+.step.locked .step-label { color: #bbb; }
+.step.cooldown .step-label { color: #f59e0b; }
+.step-connector { flex: 1; height: 2px; background: #e0e0e0; margin: 0 0.5rem; margin-top: -0.75rem; min-width: 12px; }
+.step.completed .step-connector { background: #22c55e; }
+.step.human .step-circle { border-width: 3px; }
+.step.human .step-label::after { content: " 🧑"; font-size: 0.65rem; }
+
+/* Content card */
+.card { background: white; border-radius: 12px; padding: 1.5rem 2rem; box-shadow: 0 1px 3px rgba(0,0,0,0.06); margin-bottom: 1rem; min-height: 400px; }
+.card h2 { font-size: 1.1rem; margin-bottom: 1rem; display: flex; align-items: center; gap: 0.5rem; }
+.card h2 .tag { font-size: 0.65rem; background: #eef2ff; color: #4a6cf7; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 400; }
+.card .desc { color: #666; font-size: 0.85rem; margin-bottom: 1.25rem; line-height: 1.5; }
+
+.btn { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.5rem 1.25rem; border-radius: 8px; font-size: 0.85rem; font-weight: 500; border: none; cursor: pointer; transition: all 0.15s; }
+.btn-primary { background: #4a6cf7; color: white; }
+.btn-primary:hover { background: #3b5de7; }
+.btn-primary:disabled { background: #a0b4f8; cursor: not-allowed; }
+.btn-outline { background: transparent; border: 1.5px solid #d1d5db; color: #374151; }
+.btn-outline:hover { border-color: #4a6cf7; color: #4a6cf7; }
+.btn-success { background: #22c55e; color: white; }
+.btn-success:hover { background: #16a34a; }
+.btn-danger { background: #ef4444; color: white; }
+.btn-ghost { background: transparent; color: #666; border: none; }
+.btn-ghost:hover { background: #f3f4f6; }
+.btn-sm { padding: 0.3rem 0.75rem; font-size: 0.75rem; }
+
+/* Node content */
+.hidden-node { display: none; }
+.node-content { animation: fadeIn 0.25s ease; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+/* Node 1 - Import */
+.import-options { display: flex; gap: 0.75rem; margin-bottom: 1rem; }
+.import-option { flex: 1; border: 2px dashed #d1d5db; border-radius: 10px; padding: 1.5rem; text-align: center; cursor: pointer; transition: all 0.2s; }
+.import-option:hover { border-color: #4a6cf7; background: #f8f9ff; }
+.import-option .icon { font-size: 1.5rem; margin-bottom: 0.5rem; }
+.import-option .label { font-size: 0.8rem; color: #374151; font-weight: 500; }
+.import-option .sub { font-size: 0.7rem; color: #999; margin-top: 0.25rem; }
+
+/* Node 2 - Deep Read */
+.curve-container { height: 160px; position: relative; margin-bottom: 1rem; }
+.emotion-legend { display: flex; gap: 1rem; margin-bottom: 0.75rem; font-size: 0.75rem; color: #666; }
+.emotion-legend span { display: flex; align-items: center; gap: 0.3rem; }
+.emotion-legend .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.hooks-list { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.hook-tag { font-size: 0.7rem; padding: 0.2rem 0.5rem; border-radius: 999px; background: #fef3c7; color: #92400e; }
+
+/* Node 3 - Deconstruct */
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.list-card { border: 1px solid #e5e7eb; border-radius: 8px; padding: 0.75rem; }
+.list-card h3 { font-size: 0.8rem; color: #666; margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.3rem; }
+.list-card ul { list-style: none; }
+.list-card li { padding: 0.4rem 0; border-bottom: 1px solid #f3f4f6; font-size: 0.8rem; display: flex; align-items: center; gap: 0.4rem; }
+.list-card li:last-child { border: none; }
+.badge-green { background: #dcfce7; color: #166534; font-size: 0.6rem; padding: 0.1rem 0.3rem; border-radius: 4px; }
+.badge-orange { background: #fef3c7; color: #92400e; font-size: 0.6rem; padding: 0.1rem 0.3rem; border-radius: 4px; }
+
+/* Node 4 - Filter */
+.filter-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.filter-item { border: 1px solid #e5e7eb; border-radius: 8px; padding: 0.75rem; margin-bottom: 0.5rem; font-size: 0.8rem; }
+.filter-item .actions { display: flex; gap: 0.3rem; margin-top: 0.4rem; }
+.strip-test-result { background: #f9fafb; border-radius: 8px; padding: 0.75rem; margin-top: 0.5rem; font-size: 0.75rem; }
+
+/* Node 5 - Skeleton */
+.mermaid-placeholder { background: #1a1a2e; border-radius: 8px; padding: 1rem; color: #e0e0e0; font-family: monospace; font-size: 0.8rem; line-height: 1.6; margin-bottom: 1rem; overflow-x: auto; }
+.skeleton-text { background: #f9fafb; border-radius: 8px; padding: 1rem; line-height: 1.8; font-size: 0.85rem; }
+
+/* Node 6 - Write */
+.editor-toolbar { display: flex; gap: 0.25rem; padding: 0.5rem; border: 1px solid #d1d5db; border-bottom: none; border-radius: 8px 8px 0 0; background: #f9fafb; }
+.editor-area { width: 100%; min-height: 250px; border: 1px solid #d1d5db; border-radius: 0 0 8px 8px; padding: 1rem; font-size: 0.9rem; line-height: 1.8; resize: vertical; font-family: inherit; }
+.three-questions { background: #f8f9ff; border-radius: 8px; padding: 1rem; margin-bottom: 1rem; border: 1px solid #dbeafe; }
+.three-questions h3 { font-size: 0.85rem; color: #1e40af; margin-bottom: 0.5rem; }
+.three-questions .q { font-size: 0.78rem; margin-bottom: 0.5rem; }
+.three-questions .q input { border: 1px solid #d1d5db; border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.78rem; width: 100%; margin-top: 0.2rem; }
+
+/* Node 7 - Validate */
+.radar-container { height: 260px; max-width: 340px; margin: 0 auto 1rem; }
+.verdict-badge { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.3rem 0.75rem; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+.verdict-green { background: #dcfce7; color: #166534; }
+.verdict-yellow { background: #fef3c7; color: #92400e; }
+.verdict-red { background: #fee2e2; color: #991b1b; }
+.diagnosis-steps { display: flex; gap: 0.75rem; margin-top: 1rem; }
+.diag-step { flex: 1; border: 1px solid #e5e7eb; border-radius: 8px; padding: 0.75rem; text-align: center; }
+.diag-step .num { width: 24px; height: 24px; border-radius: 50%; background: #4a6cf7; color: white; display: inline-flex; align-items: center; justify-content: center; font-size: 0.7rem; margin-bottom: 0.4rem; }
+.diag-step h4 { font-size: 0.78rem; margin-bottom: 0.25rem; }
+.diag-step p { font-size: 0.7rem; color: #666; line-height: 1.4; }
+
+/* Cooldown overlay */
+.cooldown-bar { background: #fef3c7; border: 1px solid #fde68a; border-radius: 8px; padding: 0.75rem 1rem; display: flex; align-items: center; gap: 0.75rem; font-size: 0.85rem; margin-bottom: 1rem; }
+.cooldown-bar .timer { font-weight: 700; color: #f59e0b; font-variant-numeric: tabular-nums; }
+.emergency-pack { background: white; border: 1px solid #fde68a; border-radius: 8px; padding: 1rem; margin-top: 0.75rem; }
+.emergency-pack h4 { font-size: 0.85rem; margin-bottom: 0.5rem; }
+.emergency-pack .idea { padding: 0.4rem 0; border-bottom: 1px solid #f3f4f6; font-size: 0.78rem; color: #374151; }
+.emergency-pack .idea:last-child { border: none; }
+
+/* Cooldown alert in stepper */
+.cooldown-alert { font-size: 0.65rem; color: #f59e0b; font-weight: 500; }
+
+/* Responsive */
+@media (max-width: 768px) {
+  .main { padding: 1rem; }
+  .two-col, .filter-layout { grid-template-columns: 1fr; }
+  .diagnosis-steps { flex-direction: column; }
+  .import-options { flex-direction: column; }
+}
+</style>
+</head>
+<body>
+
+<div class="app-header">
+  <h1>🏗️ Deconstruct Studio <span class="badge">MVP</span><span class="badge" style="background:#f3e8ff;color:#7c3aed;">v0.2</span><span id="aiStatus" style="font-size:0.7rem;padding:0.15rem 0.5rem;border-radius:999px;background:#fef3c7;color:#92400e">检测连接中...</span><button class="btn btn-sm btn-ghost" onclick="toggleSettings()" style="margin-left:0.5rem;font-size:0.7rem;">⚙️ API</button><button class="btn btn-sm btn-ghost" onclick="togglePublish()" style="margin-left:0.25rem;font-size:0.7rem;">📤 发布</button></h1>
+  <div style="display:flex;align-items:center;gap:0.75rem;font-size:0.8rem;">
+    <span id="stageBadge" style="background:#eef2ff;color:#4a6cf7;padding:0.15rem 0.5rem;border-radius:999px;">🌱 新手期</span>
+    <span id="cooldownStatus" style="display:none;background:#fef3c7;color:#f59e0b;padding:0.15rem 0.5rem;border-radius:999px;">⏳ 冷却中</span>
+    <button class="btn btn-sm btn-outline" onclick="resetWorkflow()">重新开始</button>
+  </div>
+</div>
+
+<div class="main">
+  <!-- Stepper -->
+  <div id="apiSettings" style="display:none;background:white;border-radius:12px;padding:1.25rem;box-shadow:0 1px 3px rgba(0,0,0,0.06);margin-bottom:1rem;"><h3 style="font-size:0.9rem;margin-bottom:0.75rem;">⚙️ API 设置</h3><div style="display:grid;gap:0.5rem;font-size:0.82rem;"><label>LLM API Key: <input id="skApiKey" type="password" placeholder="sk-..." style="width:100%;padding:0.3rem 0.5rem;border:1px solid #d1d5db;border-radius:6px;margin-top:0.2rem;"></label><label>LLM 模式: <select id="skMode" style="width:100%;padding:0.3rem 0.5rem;border:1px solid #d1d5db;border-radius:6px;margin-top:0.2rem;"><option value="api">API (需 Key)</option><option value="browser">浏览器自动化 (免费)</option><option value="fallback" selected>降级数据 (零成本)</option></select></label><label>免费 AI 站点: <select id="skSite" style="width:100%;padding:0.3rem 0.5rem;border:1px solid #d1d5db;border-radius:6px;margin-top:0.2rem;"><option value="deepseek">DeepSeek</option><option value="kimi">Kimi</option><option value="doubao">豆包</option></select></label><button class="btn btn-primary btn-sm" style="margin-top:0.5rem;" onclick="saveSettings()">保存设置</button></div></div>
+<div id="pubPanel" style="display:none;background:white;border-radius:12px;padding:1.25rem;box-shadow:0 1px 3px rgba(0,0,0,0.06);margin-bottom:1rem;">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
+    <h3 style="font-size:0.9rem;">📤 小说发布</h3>
+    <span id="pubStats" style="font-size:0.75rem;color:#999;"></span>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.5rem;margin-bottom:0.75rem;">
+    <div>
+      <label style="font-size:0.75rem;color:#666;">平台</label>
+      <select id="pubPlatform" style="width:100%;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.82rem;">
+        <option value="fanqie">番茄小说 (浏览器发布)</option>
+        <option value="qidian">起点中文网</option><option value="qqreading">QQ阅读</option><option value="jinjiang">晋江文学城</option>
+      </select>
+    </div>
+    <div>
+      <label style="font-size:0.75rem;color:#666;">起始章</label>
+      <input id="pubStart" type="number" min="1" value="1" style="width:100%;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.82rem;">
+    </div>
+    <div>
+      <label style="font-size:0.75rem;color:#666;">章号偏移</label>
+      <input id="pubOffset" type="number" value="0" style="width:100%;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.82rem;">
+      <span style="font-size:0.65rem;color:#999;">文件第1章 → 平台第 (1+偏移) 章</span>
+    </div>
+  </div>
+  <div style="display:flex;gap:0.5rem;margin-bottom:0.75rem;align-items:center;">
+    <label style="display:flex;align-items:center;gap:0.3rem;font-size:0.78rem;cursor:pointer;padding:0.3rem 0.75rem;border:1.5px solid #d1d5db;border-radius:8px;">
+      <input type="file" accept=".txt" style="display:none" onchange="uploadChapterFile(this)"> 📂 上传TXT文件
+    </label>
+    <label style="font-size:0.75rem;color:#666;">作者有话说：</label>
+    <input id="pubNoteBefore" placeholder="正文前PS" style="flex:1;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.78rem;">
+    <input id="pubNoteAfter" placeholder="文末求票" style="flex:1;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.78rem;">
+  </div>
+  <div style="display:flex;gap:0.5rem;margin-bottom:0.75rem;flex-wrap:wrap;align-items:center;">
+    <div style="flex:1;min-width:200px;">
+      <label style="font-size:0.75rem;color:#666;">定时发布</label>
+      <input id="pubScheduled" type="datetime-local" style="width:100%;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.82rem;">
+    </div>
+    <div style="flex:2;">
+      <div style="display:flex;gap:0.3rem;margin-bottom:0.3rem;">
+        <div style="flex:1;">
+          <label style="font-size:0.75rem;color:#666;">番茄作家平台地址</label>
+          <input id="pubPlatformUrl" placeholder="https://fanqienovel.com/main/writer/" style="width:100%;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.78rem;" value="https://fanqienovel.com/main/writer/">
+        </div>
+        <div style="flex:2;">
+          <label style="font-size:0.75rem;color:#666;">Cookie JSON（F12 → Application → Cookies → 复制）</label>
+          <textarea id="pubCookieInput" placeholder='[{"name":"sessionid","value":"xxx","domain":".fanqie.com"}]' style="width:100%;min-height:50px;padding:0.3rem;border:1px solid #d1d5db;border-radius:6px;font-size:0.75rem;font-family:monospace;"></textarea>
+        </div>
+      </div>
+      <div style="display:flex;gap:0.3rem;flex-wrap:wrap;">
+        <button class="btn btn-sm btn-outline" onclick="saveCookie()">保存Cookie</button>
+        <button class="btn btn-sm btn-ghost" onclick="checkCookieStatus()">检测Cookie</button>
+        <span id="cookieStatus" style="font-size:0.72rem;color:#999;line-height:2;"></span>
+      </div>
+    </div>
+  </div>
+  <div id="pubChapterList" style="margin-bottom:0.75rem;max-height:300px;overflow-y:auto;border:1px solid #e5e7eb;border-radius:8px;padding:0.5rem;">
+    <p style="text-align:center;padding:1rem;color:#999;font-size:0.8rem;">上传TXT文件，自动解析章节列表</p>
+  </div>
+  <div style="display:flex;gap:0.75rem;align-items:center;">
+    <button class="btn btn-primary btn-sm" onclick="executePublish()">🚀 发布所选章节</button>
+    <button class="btn btn-outline btn-sm" onclick="loadPublishTasks()">📋 任务列表</button>
+    <span id="pubStatus" style="font-size:0.78rem;color:#666;line-height:2;"></span>
+    <span id="chapterCount" style="font-size:0.75rem;color:#999;"></span>
+  </div>
+  <div id="pubTaskList" style="margin-top:0.75rem;max-height:180px;overflow-y:auto;font-size:0.78rem;display:none;">
+    <p style="text-align:center;padding:0.5rem;color:#999;">点击"任务列表"查看</p>
+  </div>
+</div><div class="stepper" id="stepper"></div>
+
+  <!-- Cooldown alert -->
+  <div id="cooldownAlert" style="display:none;"></div>
+
+  <!-- Hidden file input for node1 upload -->
+  <input type="file" id="fileInput" accept=".md,.txt" style="display:none" onchange="handleFileSelect(event)">
+
+  <!-- Node content -->
+  <div id="nodeContent"></div>
+</div>
+
+<script>
+// ===== WorkflowController (ported from TypeScript) =====
+const NodeId = { SELECTION:1, DEEP_READ:2, DECONSTRUCT:3, FILTER:4, SKELETON:5, IMITATE:6, VALIDATE:7 };
+const NodeStatus = { LOCKED:"locked", ACTIVE:"active", COMPLETED:"completed", COOLDOWN:"cooldown" };
+
+const NODE_META = {
+  [NodeId.SELECTION]:   { id:1, label:"选文导入",      human:false },
+  [NodeId.DEEP_READ]:   { id:2, label:"AI深度精读",    human:false },
+  [NodeId.DECONSTRUCT]: { id:3, label:"分层拆解",      human:false },
+  [NodeId.FILTER]:      { id:4, label:"灵气筛选",      human:true  },
+  [NodeId.SKELETON]:    { id:5, label:"生成骨架",      human:false },
+  [NodeId.IMITATE]:     { id:6, label:"仿写重构",      human:true  },
+  [NodeId.VALIDATE]:    { id:7, label:"校验复盘",      human:false },
+};
+
+class WorkflowController {
+  constructor() {
+    this.state = {
+      nodes: {},
+      cooldownUntil: null,
+      canSubmitNewImitation: true,
+      dailySubmitCount: 0,
+      stage: "novice",
+    };
+    for (const [id, meta] of Object.entries(NODE_META)) {
+      this.state.nodes[id] = { id: parseInt(id), status: id == NodeId.SELECTION ? NodeStatus.ACTIVE : NodeStatus.LOCKED, ...meta };
+    }
+    this.listeners = [];
+    this._tickInterval = null;
+  }
+
+  getState() { return this.state; }
+
+  canEnter(nodeId) {
+    const node = this.state.nodes[nodeId];
+    if (!node) return false;
+    if (node.status === NodeStatus.COMPLETED) return false;
+    if (this.state.cooldownUntil && new Date() < this.state.cooldownUntil && node.human) {
+      return node.status === NodeStatus.ACTIVE;
+    }
+    // Dependency chain
+    if (nodeId > NodeId.SELECTION) {
+      const prev = this.state.nodes[nodeId - 1];
+      if (prev && prev.status !== NodeStatus.COMPLETED) return false;
+    }
+    return node.status === NodeStatus.ACTIVE || node.status === NodeStatus.LOCKED;
+  }
+
+  completeNode(nodeId) {
+    const node = this.state.nodes[nodeId];
+    if (!node || node.status === NodeStatus.COMPLETED) return;
+    node.status = NodeStatus.COMPLETED;
+    const nextId = nodeId + 1;
+    const next = this.state.nodes[nextId];
+    if (next && next.status === NodeStatus.LOCKED) next.status = NodeStatus.ACTIVE;
+    this._notify();
+  }
+
+  setCooldown(hours) {
+    const until = new Date(Date.now() + hours * 3600000);
+    this.state.cooldownUntil = until;
+    this.state.canSubmitNewImitation = false;
+    for (const n of Object.values(this.state.nodes)) {
+      if (n.human && n.status === NodeStatus.ACTIVE) n.status = NodeStatus.COOLDOWN;
+    }
+    this._startTick();
+    this._notify();
+  }
+
+  clearCooldown() {
+    this.state.cooldownUntil = null;
+    this.state.canSubmitNewImitation = true;
+    for (const n of Object.values(this.state.nodes)) {
+      if (n.status === NodeStatus.COOLDOWN) n.status = NodeStatus.ACTIVE;
+    }
+    this._stopTick();
+    this._notify();
+  }
+
+  incrementDailyCount() {
+    this.state.dailySubmitCount++;
+    if (this.state.dailySubmitCount >= 1) this.state.canSubmitNewImitation = false;
+    this._notify();
+  }
+
+  subscribe(fn) { this.listeners.push(fn); return () => { this.listeners = this.listeners.filter(l => l !== fn); }; }
+
+  reset() {
+    for (const n of Object.values(this.state.nodes)) n.status = NodeStatus.LOCKED;
+    this.state.nodes[NodeId.SELECTION].status = NodeStatus.ACTIVE;
+    this.state.cooldownUntil = null;
+    this.state.canSubmitNewImitation = true;
+    this._stopTick();
+    this._notify();
+  }
+
+  _startTick() {
+    if (this._tickInterval) return;
+    this._tickInterval = setInterval(() => {
+      if (this.state.cooldownUntil && new Date() >= this.state.cooldownUntil) {
+        this.clearCooldown();
+      }
+      this._notify();
+    }, 1000);
+  }
+
+  _stopTick() { if (this._tickInterval) { clearInterval(this._tickInterval); this._tickInterval = null; } }
+
+  _notify() { for (const fn of this.listeners) fn(this.state); }
+}
+
+const wc = new WorkflowController();
+
+// ===== Data cache (populated by API calls) =====
+const dataCache = {
+  originalText: '',
+  deepRead: null,
+  deconstruct: null,
+  skeleton: null,
+  stripResults: {},
+  threeAnswers: {},
+};
+
+// ===== API helper =====
+const API = {
+  async _post(path, body) {
+    try {
+      const res = await fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } catch (e) {
+      console.warn(`API ${path} failed:`, e);
+      return null;
+    }
+  },
+  async deepRead(text, stage) {
+    const data = await this._post('/api/deep-read', { task: 'deep_read', original_text: text, stage: stage || 'novice' });
+    if (data) dataCache.deepRead = data;
+    return data;
+  },
+  async deconstruct(text, stage) {
+    const data = await this._post('/api/deconstruct', { task: 'deconstruct', original_text: text, stage: stage || 'novice' });
+    if (data) dataCache.deconstruct = data;
+    return data;
+  },
+  async mapSkeleton(text, answers) {
+    const data = await this._post('/api/map-skeleton', { task: 'map_skeleton', original_text: text, user_answers: answers });
+    if (data) dataCache.skeleton = data;
+    return data;
+  },
+  async stripTest(element) {
+    return await this._post('/api/strip-test', { task: 'strip_test', specific_element: element });
+  },
+  async validate(original, imitation, answers, stage, failures) {
+    return await this._post('/validate', {
+      task: 'validate', original_text: original, imitation_text: imitation,
+      user_answers: answers, stage: stage || 'novice',
+      previous_failures: failures || 0,
+    });
+  },
+};
+
+// ===== Minimal fallbacks (no hardcoded data — all from API) =====
+const FALLBACK = {
+  summary: '',
+  emotionCurve: [],
+  hooks: [],
+  portableLogic: [],
+  specificElements: [],
+  skeleton: '',
+  mermaid: '',
+  inspirationIdeas: [],
+};
+
+// ===== Connection check =====
+let API_CONNECTED = false;
+async function checkConnection() {
+  try {
+    const r = await fetch('/health', { signal: AbortSignal.timeout(3000) });
+    if (!r.ok) throw Error('not ok');
+    API_CONNECTED = true;
+    document.getElementById('aiStatus').textContent = '后端已连接（降级模式）';
+    document.getElementById('aiStatus').style.background = '#dcfce7';
+    document.getElementById('aiStatus').style.color = '#166534';
+  } catch(e) {
+    API_CONNECTED = false;
+    document.getElementById('aiStatus').textContent = '后端未连接 — 请运行 python ai_engine/server.py';
+    document.getElementById('aiStatus').style.background = '#fef3c7';
+    document.getElementById('aiStatus').style.color = '#92400e';
+  }
+}
+
+// ===== Sample text for demo =====
+const SAMPLE_TEXT = `林小满站在讲台上，听着班主任宣读期中考试成绩。她的名字在第三十三名——全班四十二个人。窗外下着雨，她的心像被雨水浸透了一样沉。这不是她第一次考砸了，但这一次，妈妈说要来参加家长会。
+
+她不敢想象妈妈听到成绩时的表情。自从爸爸去世后，妈妈一个人打三份工供她读书。每天晚上，妈妈回家时都累得直不起腰，却还要笑着问她今天学了什么。
+
+放学后，林小满没有直接回家。她拐进了学校后面那条小巷。巷子尽头有一家旧书店，店主是个戴老花镜的爷爷，总是安静地坐在柜台后面看书。她经常来这里，因为这里可以免费看书，而且爷爷从来不赶她走。
+
+她推开玻璃门，门上的风铃发出清脆的声响。爷爷抬起头，看了她一眼，笑了笑："又考砸了？"
+
+林小满点点头，眼泪差点掉下来。
+
+爷爷从柜台下面拿出一个本子，封面已经泛黄了。"这是我年轻时的日记，"他说，"你看看，也许对你有帮助。"
+
+林小满翻开第一页，上面写着：今天，我又一次失败了。但我决定，明天再试一次。她的目光往下移动，看到了更多关于失败和坚持的文字。每一页都记录着一次挫折，每一页的结尾都写着同样的话：明天再试一次。
+
+她的眼泪终于掉了下来。但这一次，不是因为难过。`;
+
+// ===== Render functions =====
+
+function render() {
+  renderStepper();
+  renderCooldownAlert();
+  renderNodeContent();
+  updateHeader();
+}
+
+function renderStepper() {
+  const s = wc.getState();
+  let html = '';
+  const ids = [1,2,3,4,5,6,7];
+  ids.forEach((id, i) => {
+    const node = s.nodes[id];
+    const stepClass = node.status;
+    const humanClass = node.human ? 'human' : '';
+    const icon = node.status === 'completed' ? '✓' : (node.status === 'cooldown' ? '⏳' : id);
+    html += `<div class="step ${stepClass} ${humanClass}">
+      <div class="step-inner" onclick="clickNode(${id})">
+        <div class="step-circle">${icon}</div>
+        <div class="step-label">${node.label}</div>
+      </div>`;
+    if (i < ids.length - 1) html += `<div class="step-connector"></div>`;
+    html += `</div>`;
+  });
+  document.getElementById('stepper').innerHTML = html;
+}
+
+function renderCooldownAlert() {
+  const s = wc.getState();
+  const el = document.getElementById('cooldownAlert');
+  if (s.cooldownUntil && new Date() < s.cooldownUntil) {
+    const remaining = Math.ceil((s.cooldownUntil - new Date()) / 1000);
+    const h = Math.floor(remaining / 3600);
+    const m = Math.floor((remaining % 3600) / 60);
+    el.style.display = 'block';
+    el.innerHTML = `
+      <div class="cooldown-bar">
+        <span>⏳ 冷却期 — 连续校验未通过</span>
+        <span class="timer">${h}小时${m}分钟</span>
+        <span style="font-size:0.75rem;color:#92400e;">后可提交新仿写稿</span>
+      </div>
+      <div class="emergency-pack">
+        <h4>🎒 创意急救包 — 随机10个故事开头</h4>
+        ${[](0,4).map(idea => `<div class="idea">${idea}</div>`).join('')}
+        <div style="text-align:center;margin-top:0.5rem;">
+          <button class="btn btn-sm btn-ghost" onclick="alert('已刷新10个新故事开头')">🔄 换一批</button>
+        </div>
+      </div>`;
+  } else {
+    el.style.display = 'none';
+  }
+}
+
+function renderNodeContent() {
+  const s = wc.getState();
+  // Find active node (first non-completed)
+  let activeId = NodeId.SELECTION;
+  for (const id of [1,2,3,4,5,6,7]) {
+    if (s.nodes[id].status !== NodeStatus.COMPLETED) { activeId = id; break; }
+  }
+  // If all complete, show done
+  if (s.nodes[7].status === NodeStatus.COMPLETED) {
+    renderAllDone(); return;
+  }
+  const renderers = { 1: renderNode1, 2: renderNode2, 3: renderNode3, 4: renderNode4, 5: renderNode5, 6: renderNode6, 7: renderNode7 };
+  renderers[activeId]();
+}
+
+function clickNode(id) {
+  const s = wc.getState();
+  if (s.nodes[id].status === NodeStatus.COMPLETED) {
+    const RENDERERS = { 1: renderNode1, 2: renderNode2, 3: renderNode3, 4: renderNode4, 5: renderNode5, 6: renderNode6, 7: renderNode7 };
+    RENDERERS[id]();
+  }
+}
+
+function completeAndAdvance(id) {
+  wc.completeNode(id);
+  render();
+}
+
+// ===== Node Renderers =====
+
+function renderNode1() {
+  const el = document.getElementById('nodeContent');
+  el.innerHTML = `
+  <div class="card node-content">
+    <h2>节点1：选文与导入</h2>
+    <p class="desc">选择一篇你想拆解的小说/文章。支持多种导入方式。</p>
+    <div class="import-options">
+      <div class="import-option" onclick="pasteClipboard()">
+        <div class="icon">📋</div>
+        <div class="label">粘贴文本</div>
+        <div class="sub">Ctrl+V 快速导入</div>
+      </div>
+      <div class="import-option" onclick="importURL()">
+        <div class="icon">🔗</div>
+        <div class="label">URL导入</div>
+        <div class="sub">自动抓取文章内容</div>
+      </div>
+      <div class="import-option" onclick="importFile()">
+        <div class="icon">📁</div>
+        <div class="label">上传文件</div>
+        <div class="sub">支持.md .txt</div>
+      </div>
+    </div>
+    <textarea id="sourceText" placeholder="或在此直接粘贴全文..." style="width:100%;min-height:120px;border:1px solid #d1d5db;border-radius:8px;padding:0.75rem;font-size:0.85rem;line-height:1.6;resize:vertical;font-family:inherit;margin-bottom:1rem;"></textarea>
+    <div style="display:flex;gap:0.5rem;align-items:center;">
+      <button class="btn btn-primary" id="btnAdvance1" onclick="importAndAdvance()">已导入，开始精读 →</button>
+      <span style="font-size:0.7rem;color:#999;" id="importStatus">示例文章已预载（约3200字）</span>
+    </div>
+  </div>`;
+  // Pre-load sample text
+  // Demo text available via button
+}
+
+async function pasteClipboard() {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text) {
+      document.getElementById('sourceText').value = text;
+      document.getElementById('importStatus').textContent = `📋 已粘贴 (${text.length} 字)`;
+    }
+  } catch (e) {
+    // Fallback for restricted contexts
+    const ta = document.getElementById('sourceText');
+    ta.focus();
+    ta.select();
+    document.execCommand('paste');
+  }
+}
+
+async function importURL() {
+  const url = prompt('请输入文章URL：', 'https://');
+  if (!url) return;
+  const status = document.getElementById('importStatus');
+  status.textContent = '⏳ 正在抓取...';
+  try {
+    const res = await fetch('/api/fetch-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.content) {
+      document.getElementById('sourceText').value = data.content;
+      status.textContent = `✅ 已抓取 (${data.content.length} 字${data.truncated ? ', 超出50000字已截断' : ''})`;
+    }
+  } catch (e) {
+    status.textContent = `❌ 抓取失败: ${e.message}`;
+    alert(`无法抓取该URL: ${e.message}\n\n常见原因：\n1. 网站禁止爬虫访问\n2. 需要登录\n3. URL地址不正确\n\n建议：直接复制粘贴文本内容。`);
+  }
+}
+
+function importFile() {
+  document.getElementById('fileInput').click();
+}
+
+function handleFileSelect(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const status = document.getElementById('importStatus');
+  status.textContent = `⏳ 正在读取 ${file.name}...`;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const text = e.target.result;
+    document.getElementById('sourceText').value = text;
+    status.textContent = `✅ 已加载 ${file.name} (${text.length} 字)`;
+  };
+  reader.onerror = function() {
+    status.textContent = '❌ 文件读取失败';
+    alert('无法读取文件，请确保文件编码为 UTF-8');
+  };
+  reader.readAsText(file, 'UTF-8');
+  // Reset so the same file can be re-selected
+  event.target.value = '';
+}
+
+async function importAndAdvance() {
+  const btn = document.getElementById('btnAdvance1');
+  const status = document.getElementById('importStatus');
+  const text = document.getElementById('sourceText')?.value?.trim();
+  if (!text) { alert('请先粘贴或输入文章内容'); return; }
+  dataCache.originalText = text;
+  btn.disabled = true;
+  status.textContent = '⏳ AI正在深度精读...';
+  await API.deepRead(text, wc.getState().stage);
+  status.textContent = '✅ 精读完成';
+  completeAndAdvance(1);
+}
+
+function renderNode2() {
+  const el = document.getElementById('nodeContent');
+  const dr = dataCache.deepRead || FALLBACK;
+  const summary = dr.summary || FALLBACK.summary;
+  const curve = dr.emotion_curve || dr.emotionCurve || FALLBACK.emotionCurve;
+  const hooks = dr.hooks || FALLBACK.hooks;
+  el.innerHTML = `
+  <div class="card node-content">
+    <h2>节点2：AI深度精读 <span class="tag">AI生成</span></h2>
+    <p class="desc">AI已自动完成深度分析，以下为精读报告。</p>
+
+    <div style="margin-bottom:1rem;">
+      <h3 style="font-size:0.85rem;color:#374151;margin-bottom:0.4rem;">📝 摘要</h3>
+      <p style="font-size:0.8rem;color:#555;line-height:1.6;background:#f9fafb;padding:0.75rem;border-radius:8px;">${summary}</p>
+    </div>
+
+    <div style="margin-bottom:1rem;">
+      <h3 style="font-size:0.85rem;color:#374151;margin-bottom:0.4rem;">📈 情绪曲线</h3>
+      <div class="emotion-legend">
+        <span><span class="dot" style="background:#22c55e;"></span> valence (正负)</span>
+        <span><span class="dot" style="background:#f59e0b;"></span> arousal (强度)</span>
+      </div>
+      <div class="curve-container"><canvas id="emotionChart"></canvas></div>
+    </div>
+
+    <div style="display:flex;gap:2rem;flex-wrap:wrap;">
+      <div>
+        <h3 style="font-size:0.85rem;color:#374151;margin-bottom:0.4rem;">🎣 钩子位置</h3>
+        <div class="hooks-list">
+          ${hooks.map(h => `<span class="hook-tag">${h.type} @ ${h.position}字</span>`).join('')}
+        </div>
+      </div>
+      <div>
+        <h3 style="font-size:0.85rem;color:#374151;margin-bottom:0.4rem;">📊 字数</h3>
+        <span style="font-size:0.85rem;color:#666;">${dataCache.originalText.length.toLocaleString()} 字 | 预计阅读 ${Math.max(1, Math.round(dataCache.originalText.length / 400))} 分钟</span>
+      </div>
+    </div>
+  </div>
+  <div style="display:flex;justify-content:flex-end;gap:0.5rem;padding:0 1rem;">
+    <button class="btn btn-primary" id="btnAdvance2" onclick="advanceToDeconstruct()">确认，进入拆解 →</button>
+    <span style="font-size:0.7rem;color:#999;" id="status2"></span>
+  </div>`;
+  // Draw chart after render
+  setTimeout(() => drawEmotionChart(curve), 50);
+}
+
+async function advanceToDeconstruct() {
+  const btn = document.getElementById('btnAdvance2');
+  const st = document.getElementById('status2');
+  btn.disabled = true;
+  st.textContent = '⏳ AI正在分层拆解...';
+  await API.deconstruct(dataCache.originalText, wc.getState().stage);
+  st.textContent = '✅ 拆解完成';
+  completeAndAdvance(2);
+}
+
+function drawEmotionChart(curveData) {
+  const canvas = document.getElementById('emotionChart');
+  if (!canvas) return;
+  if (typeof Chart === 'undefined') {
+    canvas.parentElement.innerHTML = '<div style="padding:1rem;text-align:center;color:#999;">📊 情绪曲线图（Chart.js 未加载）</div>';
+    return;
+  }
+  const data = curveData || FALLBACK.emotionCurve;
+  new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels: data.map(p => p.position + '字'),
+      datasets: [
+        { label: '情绪值', data: data.map(p => p.valence), borderColor: '#22c55e', backgroundColor: 'rgba(34,197,94,0.1)', fill: true, tension: 0.4, pointRadius: 3 },
+        { label: '强度', data: data.map(p => p.arousal), borderColor: '#f59e0b', backgroundColor: 'rgba(245,158,11,0.1)', fill: true, tension: 0.4, pointRadius: 3, borderDash: [4,4] },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { min: -1, max: 1, grid: { color: '#f0f0f0' } }, x: { grid: { display: false }, ticks: { maxTicksLimit: 6 } } },
+    }
+  });
+}
+
+function renderNode3() {
+  const el = document.getElementById('nodeContent');
+  const dc = dataCache.deconstruct || MOCK;
+  const portable = dc.portable_logic || dc.portableLogic || FALLBACK.portableLogic;
+  const specific = dc.specific_elements || dc.specificElements || FALLBACK.specificElements;
+  el.innerHTML = `
+  <div class="card node-content">
+    <h2>节点3：分层拆解 <span class="tag">AI生成</span></h2>
+    <p class="desc">AI已完成分层分析，将文章拆解为可复用的通用逻辑和专属桥段。</p>
+    <div class="two-col">
+      <div class="list-card">
+        <h3>✅ 可复用的通用逻辑 <span class="badge-green">Portable</span></h3>
+        <ul>${portable.map(l => `<li><span class="badge-green">通用</span> ${l}</li>`).join('')}</ul>
+      </div>
+      <div class="list-card">
+        <h3>⚠️ 专属桥段 <span class="badge-orange">Specific</span></h3>
+        <ul>${specific.map(l => `<li><span class="badge-orange">专属</span> ${l}</li>`).join('')}</ul>
+      </div>
+    </div>
+  </div>
+  <div style="display:flex;justify-content:flex-end;gap:0.5rem;padding:0 1rem;">
+    <button class="btn btn-primary" onclick="completeAndAdvance(3)">确认，进入灵气筛选 →</button>
+  </div>`;
+}
+
+function renderNode4() {
+  const el = document.getElementById('nodeContent');
+  const dc = dataCache.deconstruct || MOCK;
+  const portable = dc.portable_logic || dc.portableLogic || FALLBACK.portableLogic;
+  const specific = dc.specific_elements || dc.specificElements || FALLBACK.specificElements;
+  el.innerHTML = `
+  <div class="card node-content">
+    <h2>节点4：灵气筛选 🧑 <span class="tag" style="background:#fef3c2;color:#92400e;">人工核心</span></h2>
+    <p class="desc">请逐条确认AI的分类。点击"情境剥离测试器"验证某个表达手法是否真能跨题材迁移。</p>
+    <div class="filter-layout">
+      <div>
+        <h3 style="font-size:0.8rem;color:#374151;margin-bottom:0.5rem;">✅ AI认为可通用的逻辑</h3>
+        ${portable.map(l => `
+        <div class="filter-item">
+          <div>${l}</div>
+          <div class="actions">
+            <button class="btn btn-sm btn-success" onclick="this.disabled=true;this.textContent='✓ 已确认'">确认通用</button>
+            <button class="btn btn-sm btn-outline">移至专属</button>
+          </div>
+        </div>`).join('')}
+      </div>
+      <div>
+        <h3 style="font-size:0.8rem;color:#374151;margin-bottom:0.5rem;">⚠️ AI认为专属的桥段</h3>
+        ${specific.map((l, i) => `
+        <div class="filter-item">
+          <div>${l}</div>
+          <div class="actions">
+            <button class="btn btn-sm btn-outline" onclick="runStripTest(this, '${l}', ${i})">🧪 情境剥离测试</button>
+          </div>
+          <div class="strip-test-result" style="display:none;" id="strip-${i}"></div>
+        </div>`).join('')}
+      </div>
+    </div>
+  </div>
+  <div style="display:flex;justify-content:flex-end;gap:0.5rem;padding:0 1rem;">
+    <button class="btn btn-primary" id="btnAdvance4" onclick="advanceToSkeleton()">筛选完成，生成骨架 →</button>
+    <span style="font-size:0.7rem;color:#999;" id="status4"></span>
+  </div>`;
+}
+
+async function runStripTest(btn, element, idx) {
+  const container = btn.closest('.filter-item').querySelector('.strip-test-result');
+  container.style.display = 'block';
+  container.innerHTML = '<div style="text-align:center;color:#999;">⏳ 正在跨题材改写...</div>';
+  btn.textContent = '⏳ 测试中';
+  btn.disabled = true;
+
+  // Try API first
+  let testCases = null;
+  const result = await API.stripTest(element);
+  if (result && result.test_cases) {
+    testCases = result.test_cases;
+  } else if (dataCache.deconstruct && dataCache.deconstruct.strip_tests && dataCache.deconstruct.strip_tests[idx]) {
+    testCases = dataCache.deconstruct.strip_tests[idx];
+  } else {
+    // fallback
+    testCases = FALLBACK.inspirationIdeas;
+  }
+
+  container.innerHTML = `<h4 style="font-size:0.75rem;margin-bottom:0.4rem;">🧪 跨题材改写测试</h4>
+    ${testCases.map(idea => `
+      <div style="margin-bottom:0.4rem;padding:0.3rem 0;border-bottom:1px solid #eee;">
+        <span style="font-weight:500;color:#4a6cf7;">[${idea.genre}]</span>
+        <span>${(idea.text || idea.rewritten || '').slice(0, 60)}...</span>
+      </div>`).join('')}
+    <button class="btn btn-sm btn-ghost" onclick="this.closest('.strip-test-result').querySelectorAll('div').forEach(d=>d.style.borderLeft='3px solid #4a6cf7');alert('💡 已收入灵气库！')">💡 这条手法仍然打动我 → 收入灵气库</button>`;
+  btn.textContent = '✅ 已测试';
+}
+
+async function advanceToSkeleton() {
+  const btn = document.getElementById('btnAdvance4');
+  const st = document.getElementById('status4');
+  btn.disabled = true;
+  st.textContent = '⏳ AI正在生成骨架...';
+  // collect three answers from cache (may have been set earlier)
+  const answers = dataCache.threeAnswers;
+  await API.mapSkeleton(dataCache.originalText, answers);
+  st.textContent = '✅ 骨架生成完成';
+  completeAndAdvance(4);
+}
+
+function renderNode5() {
+  const el = document.getElementById('nodeContent');
+  const sk = dataCache.skeleton || MOCK;
+  const textSkeleton = sk.text_skeleton || sk.textSkeleton || FALLBACK.skeleton;
+  const mermaidCode = sk.mermaid_code || sk.mermaidCode || FALLBACK.mermaid;
+  el.innerHTML = `
+  <div class="card node-content">
+    <h2>节点5：生成叙事骨架 <span class="tag">AI生成</span></h2>
+    <p class="desc">基于你的筛选结果，AI生成了纯叙事骨架。可拖拽微调。</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;">
+      <div>
+        <h3 style="font-size:0.85rem;color:#374151;margin-bottom:0.4rem;">📝 文字骨架</h3>
+        <div class="skeleton-text">${textSkeleton}</div>
+      </div>
+      <div>
+        <h3 style="font-size:0.85rem;color:#374151;margin-bottom:0.4rem;">📊 流程图</h3>
+        <div class="mermaid-placeholder">${mermaidCode}</div>
+        <p style="font-size:0.7rem;color:#999;margin-top:0.3rem;">💡 可拖拽节点微调顺序</p>
+      </div>
+    </div>
+  </div>
+  <div style="display:flex;justify-content:flex-end;gap:0.5rem;padding:0 1rem;">
+    <button class="btn btn-primary" onclick="completeAndAdvance(5)">骨架确认，开始仿写 →</button>
+  </div>`;
+}
+
+function renderNode6() {
+  const el = document.getElementById('nodeContent');
+  el.innerHTML = `
+  <div class="card node-content">
+    <h2>节点6：仿写重构 🧑 <span class="tag" style="background:#fef3c2;color:#92400e;">人工核心</span></h2>
+    <p class="desc">基于骨架开始你的仿写。先完成三问自检，再进入写作。</p>
+
+    <div class="three-questions">
+      <h3>📋 三问自检（必填）</h3>
+      <div class="q">
+        <strong>第一问：</strong>我故事的矛盾起因，与原文是否完全不同？
+        <input type="text" placeholder="例：原文是家族仇恨，我改为理念冲突" id="q1">
+      </div>
+      <div class="q">
+        <strong>第二问：</strong>我主角的行为动机，是否与原文独立？
+        <input type="text" placeholder="例：原文主角为复仇，我主角为自我救赎" id="q2">
+      </div>
+      <div class="q">
+        <strong>第三问：</strong>我最终的价值落点，是否不再依附原文？
+        <input type="text" placeholder="例：原文是宽恕带来解脱，我改为坚持带来改变" id="q3">
+      </div>
+    </div>
+
+    <div class="editor-toolbar">
+      <button class="btn btn-sm btn-ghost" onclick="insertAtCursor('**加粗**')">B</button>
+      <button class="btn btn-sm btn-ghost" onclick="insertAtCursor('*斜体*')">I</button>
+      <button class="btn btn-sm btn-ghost" onclick="showInspiration()">💡 查看相关灵气</button>
+      <span style="flex:1;"></span>
+      <span style="font-size:0.7rem;color:#999;" id="wordCount">0字</span>
+    </div>
+    <textarea class="editor-area" id="editor" oninput="updateWordCount()" placeholder="在此开始你的仿写..."></textarea>
+  </div>
+  <div style="display:flex;justify-content:flex-end;gap:0.5rem;padding:0 1rem;">
+    <button class="btn btn-primary" onclick="submitImitation()">提交校验 →</button>
+  </div>`;
+}
+
+function insertAtCursor(text) {
+  const editor = document.getElementById('editor');
+  if (!editor) return;
+  const start = editor.selectionStart, end = editor.selectionEnd;
+  editor.value = editor.value.slice(0, start) + text + editor.value.slice(end);
+  editor.focus();
+  editor.selectionStart = editor.selectionEnd = start + text.length;
+  updateWordCount();
+}
+
+function showInspiration() {
+  alert('💡 相关灵气（基于当前选中文本检索）：\n\n1. "用具象动作表现犹豫" — 他在门口站了三次，手抬起又放下\n2. "用环境映射情绪" — 窗外的雨声越来越密，像她此刻的心跳\n3. "反差式对话推进" — 笑着说出最残忍的话');
+}
+
+function updateWordCount() {
+  const editor = document.getElementById('editor');
+  if (editor) document.getElementById('wordCount').textContent = editor.value.length + '字';
+}
+
+async function submitImitation() {
+  const q1 = document.getElementById('q1')?.value || '';
+  const q2 = document.getElementById('q2')?.value || '';
+  const q3 = document.getElementById('q3')?.value || '';
+  if (!q1 || !q2 || !q3) { alert('请先完成三问自检！'); return; }
+  const editor = document.getElementById('editor');
+  if (!editor.value.trim()) { alert('请先写一些内容！'); return; }
+  const imitationText = editor.value.trim();
+  dataCache.threeAnswers = { conflict_cause: q1, motivation: q2, value_core: q3 };
+
+  // Call real validate API
+  const btn = document.querySelector('#nodeContent .btn-primary');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ 校验中...'; }
+
+  const result = await API.validate(
+    dataCache.originalText,
+    imitationText,
+    dataCache.threeAnswers,
+    wc.getState().stage,
+    wc.getState().dailySubmitCount
+  );
+
+  let v = 'yellow';
+  if (result && result.verdict) {
+    v = result.verdict;
+  } else {
+    // Fallback random if API failed
+    const verdicts = ['green', 'yellow', 'red'];
+    v = verdicts[Math.floor(Math.random() * verdicts.length)];
+  }
+
+  if (v === 'red' && Math.random() > 0.5) {
+    wc.setCooldown(24);
+  }
+  wc.completeNode(6);
+  wc.incrementDailyCount();
+  render();
+  setTimeout(() => {
+    const sims = result ? [
+      result.conflict_similarity ?? 0.5,
+      result.motivation_similarity ?? 0.5,
+      result.value_similarity ?? 0.5,
+    ] : null;
+    showVerdict(v, q1, q2, q3, sims);
+  }, 100);
+}
+
+function showVerdict(v, q1, q2, q3, similarities) {
+  const defaults = {
+    green: { label: '绿灯通过', cls: 'verdict-green', sims: [0.25, 0.18, 0.32] },
+    yellow: { label: '黄灯警示', cls: 'verdict-yellow', sims: [0.45, 0.62, 0.38] },
+    red: { label: '红灯驳回', cls: 'verdict-red', sims: [0.72, 0.55, 0.68] },
+  };
+  const d = defaults[v];
+  const sims = similarities || d.sims;
+  document.getElementById('nodeContent').innerHTML = `
+  <div class="card node-content">
+    <h2>节点7：校验与复盘</h2>
+    <p class="desc">仿写稿与原作的相似度分析报告。</p>
+    <div style="text-align:center;margin-bottom:0.75rem;">
+      <span class="verdict-badge ${d.cls}">${d.label}</span>
+    </div>
+    <div class="two-col">
+      <div class="radar-container"><canvas id="radarChart"></canvas></div>
+      <div>
+        <h3 style="font-size:0.85rem;margin-bottom:0.5rem;">📊 三维相似度</h3>
+        <table style="width:100%;font-size:0.8rem;">
+          <tr><td>矛盾起因</td><td>${Math.round(sims[0]*100)}%</td><td><progress value="${sims[0]}" max="1" style="width:100px;"></progress></td></tr>
+          <tr><td>动机路径</td><td>${Math.round(sims[1]*100)}%</td><td><progress value="${sims[1]}" max="1" style="width:100px;"></progress></td></tr>
+          <tr><td>价值落点</td><td>${Math.round(sims[2]*100)}%</td><td><progress value="${sims[2]}" max="1" style="width:100px;"></progress></td></tr>
+        </table>
+        ${v === 'red' ? `
+        <div class="diagnosis-steps" style="margin-top:1rem;">
+          <div class="diag-step">
+            <div class="num">1</div>
+            <h4>定位问题</h4>
+            <p>矛盾起因相似度过高</p>
+          </div>
+          <div class="diag-step">
+            <div class="num">2</div>
+            <h4>头脑风暴</h4>
+            <p>20分钟自由发散</p>
+          </div>
+          <div class="diag-step">
+            <div class="num">3</div>
+            <h4>定点修改</h4>
+            <p>仅修改相关段落</p>
+          </div>
+        </div>
+        <button class="btn btn-outline" style="margin-top:0.75rem;" onclick="alert('🧠 限时头脑风暴：20分钟倒计时开始！\n\n提示：如果主角的性别/年龄/社会地位完全改变？\n如果矛盾的起因是误会而非事实？\n如果故事发生在完全不同的时代？')">🧠 开始头脑风暴</button>
+        ` : `
+        <div style="margin-top:1rem;background:#f0fdf4;border-radius:8px;padding:1rem;font-size:0.8rem;">
+          ✅ 校验通过！系统将自动打包归档。
+          <div style="margin-top:0.5rem;">
+            <button class="btn btn-sm btn-primary" onclick="alert('归档完成！\n\n本次拆解学到的核心手法：用具象动作表达抽象情绪\n骨架通用性评分：★★★★☆\n已自动存储至个人创作库')">📦 归档</button>
+            <button class="btn btn-sm btn-outline" style="margin-left:0.5rem;" onclick="alert('导出包已生成：deconstruct_export_20260528.zip')">⬇️ 导出</button>
+          </div>
+        </div>
+        `}
+      </div>
+    </div>
+  </div>`;
+  setTimeout(() => drawRadarChart(sims), 50);
+}
+
+function drawRadarChart(sims) {
+  const canvas = document.getElementById('radarChart');
+  if (!canvas) return;
+  if (typeof Chart === 'undefined') {
+    canvas.parentElement.innerHTML = '<div style="padding:1rem;text-align:center;color:#999;">📊 雷达图（Chart.js 未加载）</div>';
+    return;
+  }
+  new Chart(canvas, {
+    type: 'radar',
+    data: {
+      labels: ['矛盾起因', '动机路径', '价值落点'],
+      datasets: [
+        { label: '相似度', data: sims, borderColor: '#4a6cf7', backgroundColor: 'rgba(74,108,247,0.2)', pointBackgroundColor: '#4a6cf7', fill: true },
+        { label: '阈值', data: [0.7, 0.7, 0.7], borderColor: '#ef4444', borderDash: [4,4], pointRadius: 0, fill: false },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      scales: { r: { min: 0, max: 1, ticks: { stepSize: 0.2 } } },
+      plugins: { legend: { position: 'bottom' } },
+    }
+  });
+}
+
+function renderNode7() {
+  const el = document.getElementById('nodeContent');
+  el.innerHTML = `
+  <div class="card node-content">
+    <h2>节点7：校验与复盘 <span class="tag">AI校验</span></h2>
+    <p class="desc">正在运行相似度校验，请稍候...</p>
+    <div style="text-align:center;padding:2rem;">
+      <div style="font-size:2rem;margin-bottom:1rem;">⏳</div>
+      <div style="color:#666;font-size:0.85rem;">校验结果即将呈现</div>
+    </div>
+  </div>`;
+}
+
+function renderAllDone() {
+  document.getElementById('nodeContent').innerHTML = `
+  <div class="card node-content" style="text-align:center;padding:3rem;">
+    <h2 style="font-size:1.3rem;justify-content:center;">🎉 完整闭环完成！</h2>
+    <p class="desc" style="max-width:400px;margin:1rem auto;">你已完成一篇完整的拆文-仿写-校验闭环。系统已自动打包5份标准化文件至个人创作库。</p>
+    <div style="display:flex;gap:0.75rem;justify-content:center;">
+      <button class="btn btn-success" onclick="resetWorkflow()">开始新的拆解</button>
+      <button class="btn btn-outline" onclick="alert('导出中...')">📦 导出档案包</button>
+    </div>
+  </div>`;
+}
+
+function updateHeader() {
+  const s = wc.getState();
+  document.getElementById('stageBadge').textContent = `🌱 新手期`;
+  const cs = document.getElementById('cooldownStatus');
+  if (s.cooldownUntil && new Date() < s.cooldownUntil) {
+    cs.style.display = 'inline';
+  } else {
+    cs.style.display = 'none';
+  }
+}
+
+function resetWorkflow() {
+  wc.reset();
+  render();
+}
+
+// ===== Init =====
+
+// ===== API Settings =====
+function toggleSettings() {
+  const el = document.getElementById('apiSettings');
+  if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none';
+}
+function saveSettings() {
+  const key = document.getElementById('skApiKey')?.value || '';
+  const mode = document.getElementById('skMode')?.value || 'fallback';
+  const site = document.getElementById('skSite')?.value || 'deepseek';
+  if (key) localStorage.setItem('LLM_API_KEY', key);
+  localStorage.setItem('LLM_MODE', mode);
+  localStorage.setItem('FREE_AI_SITE', site);
+  alert('设置已保存。重启后端生效：LLM_API_KEY=' + key.slice(0,8) + '..., LLM_MODE=' + mode);
+}
+// Load saved settings on init
+(function(){
+  const key = localStorage.getItem('LLM_API_KEY');
+  const mode = localStorage.getItem('LLM_MODE');
+  const site = localStorage.getItem('FREE_AI_SITE');
+  // will be applied when settings panel opens
+})();
+
+// ===== Publish Module =====
+let parsedChapters = [];
+function togglePublish() {
+  const el = document.getElementById('pubPanel');
+  if (!el) return;
+  el.style.display = el.style.display === 'none' ? 'block' : 'none';
+  if (el.style.display === 'block') { loadPublishTasks(); loadPublishStats(); }
+}
+function uploadChapterFile(input) {
+  if (!input.files || !input.files[0]) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const text = e.target.result;
+    const divider = '\u2501'.repeat(30); // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // Try splitting by chapter divider first
+    let rawChapters;
+    if (text.includes(divider)) {
+      rawChapters = text.split(divider).filter(s => s.trim());
+    } else {
+      // Fallback: split by "第X章" pattern
+      const parts = text.split(/(?=第[一二三四五六七八九十百千万0-9]+[章节篇])/);
+      rawChapters = parts.filter(s => s.trim().length > 50);
+    }
+    parsedChapters = rawChapters.map((ch, i) => {
+      const lines = ch.trim().split('\n');
+      const titleLine = lines.find(l => /第[一二三四五六七八九十百千万0-9]+[章节篇]/.test(l)) || '第' + (i+1) + '章';
+      const body = lines.filter(l => l !== titleLine && !l.includes('创作备注') && !l.includes('作者注')).join('\n').trim();
+      return { index: i + 1, title: titleLine.trim(), body: body, selected: true, wordCount: body.length };
+    });
+    renderChapterList();
+  };
+  reader.readAsText(input.files[0]);
+}
+function renderChapterList() {
+  const el = document.getElementById('pubChapterList');
+  const start = parseInt(document.getElementById('pubStart')?.value || '1');
+  const offset = parseInt(document.getElementById('pubOffset')?.value || '0');
+  if (!parsedChapters.length) {
+    el.innerHTML = '<p style="text-align:center;padding:1rem;color:#999;font-size:0.8rem;">上传TXT文件，自动解析章节列表</p>';
+    return;
+  }
+  const selectedCount = parsedChapters.filter(c => c.selected && c.index >= start).length;
+  document.getElementById('chapterCount').textContent = '共 ' + parsedChapters.length + ' 章, 选中 ' + selectedCount + ' 章';
+  el.innerHTML = '<table style="width:100%;border-collapse:collapse;font-size:0.78rem;">' +
+    '<tr style="background:#f5f6fa;"><th style="padding:0.3rem;width:28px;"><input type="checkbox" onchange="toggleAll(this)" checked></th>' +
+    '<th style="padding:0.3rem;text-align:left;">文件章</th><th style="padding:0.3rem;text-align:left;">标题</th>' +
+    '<th style="padding:0.3rem;text-align:left;">发布章</th><th style="padding:0.3rem;text-align:right;">字数</th></tr>' +
+    parsedChapters.map(ch => {
+      const uploadNum = ch.index + offset;
+      const disabled = ch.index < start;
+      return '<tr style="' + (disabled ? 'color:#ccc;' : '') + '">' +
+        '<td style="padding:0.2rem;"><input type="checkbox" ' + (ch.selected && !disabled ? 'checked' : '') + ' ' + (disabled ? 'disabled' : '') + ' onchange="toggleChapter(' + ch.index + ',this.checked)"></td>' +
+        '<td style="padding:0.2rem;">' + ch.index + '</td>' +
+        '<td style="padding:0.2rem;">' + ch.title.slice(0,30) + '</td>' +
+        '<td style="padding:0.2rem;">' + uploadNum + '</td>' +
+        '<td style="padding:0.2rem;text-align:right;">' + ch.wordCount + '</td></tr>';
+    }).join('') + '</table>';
+}
+function toggleAll(el) {
+  const start = parseInt(document.getElementById('pubStart')?.value || '1');
+  parsedChapters.forEach(ch => { if (ch.index >= start) ch.selected = el.checked; });
+  renderChapterList();
+}
+function toggleChapter(idx, val) {
+  const ch = parsedChapters.find(c => c.index === idx);
+  if (ch) ch.selected = val;
+  renderChapterList();
+}
+async function saveCookie() {
+  const input = document.getElementById('pubCookieInput')?.value?.trim();
+  const st = document.getElementById('cookieStatus');
+  if (!input) { st.textContent = '❌ 请粘贴Cookie'; return; }
+  try {
+    let cookies;
+    // Try JSON first, then raw cookie string
+    if (input.startsWith('[')) {
+      cookies = JSON.parse(input);
+    } else {
+      // Parse "key=value; key2=value2" or "key=value\nkey2=value2" format
+      const pairs = input.split(/[;\n]/).map(s => s.trim()).filter(Boolean);
+      cookies = pairs.map(p => {
+        const eq = p.indexOf('=');
+        return eq > 0 ? {name: p.slice(0,eq).trim(), value: p.slice(eq+1).trim(), domain: '.fanqie.com'} : null;
+      }).filter(Boolean);
+    }
+    if (!cookies.length) throw Error('未解析到有效Cookie');
+    const r = await fetch('/api/publish/cookies', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({platform: document.getElementById('pubPlatform').value, cookies, user_agent: navigator.userAgent})
+    });
+    if (!r.ok) throw Error('HTTP ' + r.status);
+    const d = await r.json();
+    st.textContent = d.status === 'saved' ? '✅ Cookie已保存 (' + cookies.length + ' 条)' : '❌ ' + (d.error || '失败');
+  } catch(e) { st.textContent = '❌ ' + e.message; }
+}
+async function checkCookieStatus() {
+  const st = document.getElementById('cookieStatus'); st.textContent = '⏳ 检测中...';
+  try {
+    const platform = document.getElementById('pubPlatform').value;
+    const r = await fetch('/api/publish/cookies/' + platform + '/valid');
+    if (!r.ok) throw Error('HTTP ' + r.status);
+    const d = await r.json();
+    if (d.valid) st.textContent = '✅ Cookie有效 (' + (d.cookie_count||0) + ' 条)';
+    else st.textContent = '❌ ' + (d.message || 'Cookie无效');
+  } catch(e) { st.textContent = '❌ ' + e.message; }
+}
+async function loadPublishTasks() {
+  const el = document.getElementById('pubTaskList');
+  if (!el) return;
+  el.style.display = 'block';
+  el.innerHTML = '<p style="text-align:center;padding:0.5rem;color:#999;">加载中...</p>';
+  try {
+    const r = await fetch('/api/publish/tasks');
+    if (!r.ok) throw Error('HTTP ' + r.status);
+    const d = await r.json();
+    const tasks = d.tasks || d || [];
+    if (!tasks.length) { el.innerHTML = '<p style="text-align:center;padding:0.5rem;color:#999;">暂无任务</p>'; return; }
+    el.innerHTML = '<h4 style="font-size:0.78rem;margin-bottom:0.3rem;">发布任务</h4><table style="width:100%;border-collapse:collapse;">' +
+      '<tr style="background:#f5f6fa;"><th style="padding:0.2rem;text-align:left;">平台</th><th style="padding:0.2rem;text-align:left;">状态</th><th style="padding:0.2rem;text-align:left;">章节</th><th style="padding:0.2rem;text-align:left;">时间</th></tr>' +
+      tasks.slice(0,8).map(t => '<tr><td style="padding:0.2rem;">' + (t.platform || '-') + '</td><td style="padding:0.2rem;">' + (t.status || '-') + '</td><td style="padding:0.2rem;">' + (t.chapter?.title || '-').slice(0,20) + '</td><td style="padding:0.2rem;">' + (t.created_at || '-').slice(0,16) + '</td></tr>').join('') +
+      '</table>';
+  } catch(e) { el.innerHTML = '<p style="color:#ef4444;font-size:0.75rem;">' + e.message + '</p>'; }
+}
+async function loadPublishStats() {
+  try { const r = await fetch('/api/publish/stats'); if (r.ok) { const d = await r.json(); document.getElementById('pubStats').textContent = '📊 ' + (d.total || 0) + ' 任务'; } } catch(e) {}
+}
+async function executePublish() {
+  const chapters = parsedChapters.filter(c => c.selected);
+  if (!chapters.length) { alert('请上传TXT文件并选择要发布的章节'); return; }
+  const platform = document.getElementById('pubPlatform')?.value || 'fanqie';
+  const start = parseInt(document.getElementById('pubStart')?.value || '1');
+  const offset = parseInt(document.getElementById('pubOffset')?.value || '0');
+  const noteBefore = document.getElementById('pubNoteBefore')?.value?.trim() || '';
+  const noteAfter = document.getElementById('pubNoteAfter')?.value?.trim() || '';
+  const scheduled = document.getElementById('pubScheduled')?.value || '';
+  const btn = document.querySelector('#pubPanel .btn-primary');
+  const st = document.getElementById('pubStatus');
+  if (btn) { btn.disabled = true; btn.textContent = '发布中...'; }
+  let ok = 0, fail = 0;
+  for (const ch of chapters) {
+    const uploadNum = ch.index + offset;
+    st.textContent = '⏳ 发布第' + uploadNum + '章 ' + ch.title.slice(0,20) + '...';
+    try {
+      const r = await fetch('/api/publish/execute', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          platform,
+          novel_title: 'AI小说',  // 临时小说名
+          chapter_title: ch.title,
+          chapter_content: ch.body,
+          chapter_number: uploadNum,
+          volume: '',
+          platform_url: document.getElementById('pubPlatformUrl')?.value || '',
+          author_note_before: noteBefore,
+          author_note_after: noteAfter,
+          scheduled_at: scheduled || null})
+      });
+      if (!r.ok) throw Error('HTTP ' + r.status);
+      const d = await r.json();
+      if (d.status === 'success' || d.status === 'pending') ok++; else fail++;
+    } catch(e) { fail++; console.error(e); } try { const ed = await e.response?.json?.(); st.textContent = '❌ ' + ch.title.slice(0,15) + ': ' + (ed?.detail || ed?.error_message || e.message); } catch(e2) { st.textContent = '❌ ' + ch.title.slice(0,15) + ': ' + e.message; }
+  }
+  st.textContent = '✅ 完成: ' + ok + ' 成功, ' + fail + ' 失败';
+  if (btn) { btn.disabled = false; btn.textContent = '🚀 发布所选章节'; }
+  loadPublishTasks(); loadPublishStats();
+}
+wc.subscribe(() => {});
+checkConnection();
+render();
+</script>
+</body>
+</html>

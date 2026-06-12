@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>API 设置 — Deconstruct Studio</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f0f2f5;color:#1a1a2e;min-height:100vh}
+.header{background:white;border-bottom:1px solid #e0e0e0;padding:.75rem 2rem;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:50}
+.header h1{font-size:1.1rem;font-weight:600}
+.header a{text-decoration:none;font-size:.78rem;color:#4a6cf7}
+.main{max-width:640px;margin:0 auto;padding:1.5rem 2rem}
+.card{background:white;border-radius:12px;padding:1.5rem 2rem;box-shadow:0 1px 3px #0000000f}
+.card h2{font-size:1.1rem;margin-bottom:1rem}
+.btn{display:inline-flex;padding:.5rem 1.25rem;border-radius:8px;font-size:.85rem;font-weight:500;border:none;cursor:pointer}
+.btn-primary{background:#4a6cf7;color:white}
+.btn-primary:hover{background:#3b5de7}
+.btn-outline{background:transparent;border:1.5px solid #d1d5db;color:#374151}
+label{display:block;font-size:.82rem;margin-bottom:1rem}
+label span{display:block;color:#666;margin-bottom:.2rem}
+input,select{width:100%;padding:.4rem .6rem;border:1px solid #d1d5db;border-radius:6px;font-size:.85rem}
+.hint{font-size:.72rem;color:#999;margin-top:.2rem}
+.status{padding:.4rem .75rem;border-radius:6px;font-size:.78rem;display:inline-flex;align-items:center;gap:.4rem;margin-bottom:1rem}
+.status.ok{background:#dcfce7;color:#166534}
+.status.off{background:#fef3c7;color:#92400e}
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>⚙️ API 设置</h1>
+  <a href="index.html">← 返回工作流</a>
+</div>
+<div class="main">
+  <div class="card">
+    <div id="connStatus" class="status off">检测连接中...</div>
+    <h2>LLM 配置</h2>
+    <label><span>API Key</span><input id="skApiKey" type="password" placeholder="sk-..."></label>
+    <label><span>Base URL</span><input id="skBaseUrl" placeholder="https://api.openai.com/v1" value="https://api.openai.com/v1"></label>
+    <label><span>Model</span><input id="skModel" placeholder="gpt-4o" value="gpt-4o"></label>
+    <label><span>LLM 模式</span>
+      <select id="skMode"><option value="api">API (需 Key)</option><option value="browser">浏览器自动化 (免费)</option><option value="fallback" selected>降级数据 (零成本)</option></select>
+    </label>
+    <label><span>免费 AI 站点</span>
+      <select id="skSite"><option value="deepseek">DeepSeek</option><option value="kimi">Kimi</option><option value="doubao">豆包</option></select>
+    </label>
+    <div style="display:flex;gap:.5rem;margin-top:1rem">
+      <button class="btn btn-primary" onclick="saveSettings()">保存设置</button>
+      <button class="btn btn-outline" onclick="loadSettings()">重置为默认</button>
+    </div>
+    <div id="saveMsg" style="margin-top:.5rem;font-size:.78rem;color:#666"></div>
+  </div>
+</div>
+<script>
+function showConn(){fetch('/health',{signal:AbortSignal.timeout(3000)}).then(r=>r.json()).then(d=>{document.getElementById('connStatus').className='status ok';document.getElementById('connStatus').textContent='✅ 后端已连接'}).catch(()=>{document.getElementById('connStatus').className='status off';document.getElementById('connStatus').textContent='❌ 后端未连接'})}
+function loadSettings(){
+  document.getElementById('skApiKey').value=localStorage.getItem('LLM_API_KEY')||'';
+  document.getElementById('skBaseUrl').value=localStorage.getItem('LLM_BASE_URL')||'https://api.openai.com/v1';
+  document.getElementById('skModel').value=localStorage.getItem('LLM_MODEL')||'gpt-4o';
+  document.getElementById('skMode').value=localStorage.getItem('LLM_MODE')||'fallback';
+  document.getElementById('skSite').value=localStorage.getItem('FREE_AI_SITE')||'deepseek';
+}
+function saveSettings(){
+  localStorage.setItem('LLM_API_KEY',document.getElementById('skApiKey').value);
+  localStorage.setItem('LLM_BASE_URL',document.getElementById('skBaseUrl').value);
+  localStorage.setItem('LLM_MODEL',document.getElementById('skModel').value);
+  localStorage.setItem('LLM_MODE',document.getElementById('skMode').value);
+  localStorage.setItem('FREE_AI_SITE',document.getElementById('skSite').value);
+  document.getElementById('saveMsg').textContent='✅ 设置已保存（重启后端生效）';
+}
+loadSettings();showConn();
+</script>
+</body>
+</html>
