@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <title>小说发布 — Deconstruct Studio</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
@@ -12,7 +13,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
 .header a{text-decoration:none;font-size:.78rem;color:#4a6cf7}
 .main{max-width:800px;margin:0 auto;padding:1.5rem 2rem}
 .card{background:white;border-radius:12px;padding:1.5rem 2rem;box-shadow:0 1px 3px #0000000f;margin-bottom:1rem}
-.card h2{font-size:1.1rem;margin-bottom:.75rem}
 .btn{display:inline-flex;align-items:center;gap:.4rem;padding:.5rem 1.25rem;border-radius:8px;font-size:.85rem;font-weight:500;border:none;cursor:pointer}
 .btn-primary{background:#4a6cf7;color:white}.btn-primary:hover{background:#3b5de7}
 .btn-primary:disabled{background:#a0b4f8;cursor:not-allowed}
@@ -28,13 +28,14 @@ textarea:focus,input:focus,select:focus{outline:none;border-color:#4a6cf7}
 .req:after{content:" *";color:#ef4444;font-weight:600}
 .grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:.5rem;margin-bottom:.75rem}
 .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.75rem}
-.status-msg{font-size:.78rem;color:#666;line-height:2;white-space:nowrap}
+.status-msg{font-size:.78rem;color:#666;line-height:2}
 .err-msg{font-size:.75rem;color:#ef4444;margin-top:.2rem;display:none}
-table{width:100%;border-collapse:collapse;font-size:.75rem}
-th{padding:.25rem;text-align:left;background:#f5f6fa;font-weight:500}
-td{padding:.25rem;border-bottom:1px solid #f3f4f6;vertical-align:top}
-td input{border:none;background:transparent;padding:.15rem;font-size:.75rem;width:100%}
+table{width:100%;border-collapse:collapse;font-size:.72rem}
+th{padding:.15rem .2rem;text-align:left;background:#f5f6fa;font-weight:500;font-size:.7rem}
+td{padding:.1rem .2rem;border-bottom:1px solid #f3f4f6;vertical-align:middle}
+td input{border:none;background:transparent;padding:.08rem;font-size:.72rem;width:100%}
 td input:focus{background:#fff;border:1px solid #4a6cf7;border-radius:4px}
+td .btn-sm{padding:.05rem .25rem;font-size:.68rem}
 tr.disabled td{color:#ccc}
 .chapter-list{max-height:320px;overflow-y:auto;border:1px solid #e5e7eb;border-radius:8px;padding:.5rem;margin-bottom:.75rem}
 .conn-status{display:inline-flex;align-items:center;gap:.4rem;padding:.3rem .6rem;border-radius:6px;font-size:.72rem}
@@ -58,13 +59,15 @@ tr.disabled td{color:#ccc}
       <div><label class="req">起始章</label><input id="pubStart" type="number" min="1"><div class="err-msg" id="errStart">起始章不能为空</div></div>
       <div><label class="req">章号偏移</label><input id="pubOffset" type="number"><div class="err-msg" id="errOffset">章号偏移不能为空</div></div>
     </div>
-    <div class="grid-2" style="margin-bottom:.5rem">
+    <div class="grid-3" style="margin-bottom:.75rem">
+      <div><label>每日发布数</label><input id="pubDailyLimit" type="number" min="0" placeholder="0=不限"><div style="font-size:.65rem;color:#999;margin-top:.15rem">每N章日期+1天</div></div>
       <div><label class="req">作家平台地址</label><input id="pubPlatformUrl"><div class="err-msg" id="errUrl">平台地址不能为空</div></div>
-      <div><label>作者有话说</label><div style="display:flex;gap:.3rem"><input id="pubNoteBefore" placeholder="正文前PS"><input id="pubNoteAfter" placeholder="文末求票"></div></div>
+      <div><label class="req">定时</label><input id="pubScheduled" type="datetime-local"><div class="err-msg" id="errTime">定时不能为空</div></div>
     </div>
+
     <div style="display:flex;gap:.5rem;margin-bottom:.5rem;align-items:flex-end">
       <div style="flex:1"><label>Cookie（F12→Application→Cookies→复制）</label><textarea id="pubCookieInput" placeholder="ttwid=xxx; sessionid=yyy" style="min-height:45px;font-size:.75rem;font-family:monospace"></textarea></div>
-      <div><label class="req">定时</label><input id="pubScheduled" type="datetime-local"><div class="err-msg" id="errTime">定时不能为空</div></div>
+      <div style="width:240px"><label>作者有话说</label><div style="display:flex;gap:.3rem"><input id="pubNoteBefore" placeholder="正文前PS"><input id="pubNoteAfter" placeholder="文末求票"></div></div>
     </div>
     <div style="display:flex;gap:.3rem;margin-bottom:.75rem;flex-wrap:wrap;align-items:center">
       <label class="inv" style="cursor:pointer;margin:0"><input type="file" accept=".txt" style="display:none" id="fileInput" onchange="uploadFile(this)">📂 上传TXT</label>
@@ -86,10 +89,8 @@ tr.disabled td{color:#ccc}
   </div>
 </div>
 <script>
-// ===== 状态 =====
-var parsedChapters=[],publishCancelled=false,consecutiveFails=0;
+var parsedChapters=[],publishCancelled=false,consecutiveFails=0,totalFails=0;
 
-// ===== 日志 =====
 function logMsg(msg,type){
   var el=document.getElementById('pubLog');if(!el)return;
   el.style.display='block';
@@ -99,53 +100,43 @@ function logMsg(msg,type){
 }
 function clearLog(){var el=document.getElementById('pubLog');if(el){el.innerHTML='';el.style.display='none'}}
 
-// ===== 连接检测 =====
-function checkConn(){fetch('/health',{signal:AbortSignal.timeout(3000)}).then(r=>{if(!r.ok)throw Error();document.getElementById('connStatus').className='conn-status ok';document.getElementById('connStatus').textContent='✅ 已连接'}).catch(function(){document.getElementById('connStatus').className='conn-status off';document.getElementById('connStatus').textContent='❌ 未连接'})}
+function checkConn(){
+  var el=document.getElementById('connStatus');
+  el.className='conn-status off';el.textContent='⏳ 检测中...';
+  fetch('/health',{signal:AbortSignal.timeout(3000)})
+    .then(function(r){if(!r.ok)throw Error();el.className='conn-status ok';el.textContent='✅ 已连接'})
+    .catch(function(){el.className='conn-status off';el.textContent='❌ 未连接'})
+}
 
-// ===== 自动保存/恢复设置 =====
 function loadSavedSettings(){
-  var keys={pubStart:'1',pubOffset:'0',pubPlatformUrl:'https://fanqienovel.com/main/writer/',pubPlatform:'fanqie',pubNoteBefore:'',pubNoteAfter:''};
-  for(var k in keys){
-    var v=localStorage.getItem('pub_'+k)||keys[k];
-    var el=document.getElementById(k);if(el)el.value=v;
-  }
-  // 默认定时 = 今天18:00
-  setDefaultTime();
+  var keys={pubStart:'1',pubOffset:'0',pubPlatformUrl:'https://fanqienovel.com/main/writer/',pubPlatform:'fanqie',pubNoteBefore:'',pubNoteAfter:'',pubDailyLimit:'0'};
+  for(var k in keys){var v=localStorage.getItem('pub_'+k)||keys[k];var el=document.getElementById(k);if(el)el.value=v}
+  var el=document.getElementById('pubScheduled');if(el&&!el.value){var n=new Date();n.setHours(18,0,0,0);if(n<new Date())n.setDate(n.getDate()+1);el.value=n.getFullYear()+'-'+(n.getMonth()+1).toString().padStart(2,'0')+'-'+n.getDate().toString().padStart(2,'0')+'T18:00'}
 }
-function setDefaultTime(){
-  var el=document.getElementById('pubScheduled');
-  if(!el||el.value)return;
-  var now=new Date();now.setHours(18,0,0,0);
-  if(now<new Date())now.setDate(now.getDate()+1);
-  el.value=now.getFullYear()+'-'+(now.getMonth()+1).toString().padStart(2,'0')+'-'+now.getDate().toString().padStart(2,'0')+'T18:00';
-}
-function saveSetting(id){
-  var el=document.getElementById(id);if(el)localStorage.setItem('pub_'+id,el.value);
-}
-['pubStart','pubOffset','pubPlatformUrl','pubPlatform','pubNoteBefore','pubNoteAfter','pubScheduled'].forEach(function(id){
+['pubStart','pubOffset','pubPlatformUrl','pubPlatform','pubNoteBefore','pubNoteAfter','pubScheduled','pubDailyLimit'].forEach(function(id){
   var el=document.getElementById(id);
-  if(el)el.addEventListener('change',function(){saveSetting(id)});
+  if(el)el.addEventListener('change',function(){localStorage.setItem('pub_'+id,el.value);if(id==='pubStart'||id==='pubOffset')renderList()});
 });
 
-// ===== 必填校验 =====
 function validateReq(){
   var ok=true;
   var fields={pubStart:'errStart',pubOffset:'errOffset',pubPlatformUrl:'errUrl',pubScheduled:'errTime'};
-  for(var id in fields){
-    var el=document.getElementById(id),err=document.getElementById(fields[id]);
-    if(!el||!err)continue;
-    if(!el.value.trim()){err.style.display='block';ok=false}else{err.style.display='none'}
-  }
+  for(var id in fields){var el=document.getElementById(id),err=document.getElementById(fields[id]);if(!el||!err)continue;if(!el.value.trim()){err.style.display='block';ok=false}else{err.style.display='none'}}
   return ok;
 }
 
-// ===== TXT 解析 (先分章后清洗) =====
-function cleanChapterBody(body){
+function cleanBody(body){
+  if(!body)return'';
   var t=body;
   t=t.replace(/【细纲】[\s\S]*?(?:【\/细纲】|$)/g,'');
   t=t.replace(/^.*?细纲[：:].*$/gm,'');
-  t=t.replace(/(["""])([^""]*?)\n([^""]*?)\1/g,function(m,q,a,b){return q+a+b+q});
+  t=t.replace(/[━\-=]{10,}/g,'');  // 删除分隔线
+  // 合并引号内换行：支持 \r\n 和 \n
+  t=t.replace(/(["""])([^""]*?)\r?\n([^""]*?)\1/g,function(m,q,a,b){return q+a+b+q});
+  // 合并连续空行（≥2个换行 → 1个）
   t=t.replace(/\n{3,}/g,'\n\n');
+  // 删除仅由空白组成的空行
+  t=t.replace(/^\s+$/gm,'');
   return t.trim();
 }
 
@@ -154,31 +145,237 @@ function uploadFile(input){
   clearLog();parsedChapters=[];
   logMsg('开始解析: '+input.files[0].name,'info');
   var r=new FileReader();
-  r.onload=function(e){
+  r.onload=async function(e){
     var text=e.target.result;
-    // 尝试多种分割方式，取章节数最多的
-    var bestParts=[];
-    var strategies=[
-      // 1. "第X章" / "Chapter X" (中文数字+阿拉伯数字)
-      text.split(/(?=第[一二三四五六七八九十百千万零〇\d]+[章节篇集部回])/),
-      // 2. "━━━" 分隔线 (fanqie 格式)
-      text.split(/━{10,}/),
-      // 3. 连续三个换行
-      text.split(/\n\n\n+/),
-      // 4. "第X章" 只含中文
-      text.split(/(?=第[一二三四五六七八九十百千万零〇]+[章节篇])/),
-    ];
-    for(var si=0;si<strategies.length;si++){
-      var parts=strategies[si];
-      // 去掉过短的片段和开头无标题片段
-      var valid=parts.filter(function(s){return s.trim().length>30&&(/第/.test(s)||si===0)});
-      if(valid.length>bestParts.length){bestParts=valid;logMsg('策略'+(si+1)+': 解析到 '+valid.length+' 章','info')}
-    }
-    logMsg('共解析 '+bestParts.length+' 章','ok');
-    parsedChapters=bestParts.map(function(ch,i){
-      var lines=ch.trim().split('\n');
-      var tl=null;
-      for(var j=0;j<lines.length;j++){
-        if(/第[一二三四五六七八九十百千万零〇\d]+[章节篇集部回]/.test(lines[j])||/Chapter\s*\d+/i.test(lines[j])){tl=lines[j].trim();break}
+    try{
+      var resp=await fetch('/api/publish/parse-txt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:text})});
+      if(resp.ok){
+        var d=await resp.json();
+        if(d.count>0){
+          logMsg('后端解析到 '+d.count+' 章','ok');
+          parsedChapters=d.chapters.map(function(ch,i){
+            var body=cleanBody(ch.body||'');
+            return{index:i+1,fileChapter:ch.file_chapter||ch.upload_chapter||i+1,title:ch.title||'第'+(ch.file_chapter||i+1)+'章',body:body,selected:true,wc:body.replace(/\s/g,'').length};
+          });
+          renderList();input.value='';return
+        }
       }
-      if(!tl)tl='第'+(i+
+    }catch(e){logMsg('后端解析失败，使用前端降级','warn')}
+
+    // --- 前端降级解析开始 ---
+    function splitChaptersByFullText(t){
+      var re=/第\s*(\d+)\s*章/g;
+      var ms=[],m;
+      while((m=re.exec(t))!==null)ms.push(m);
+      if(ms.length===0)return[];
+
+      var arr=[];
+      for(var i=0;i<ms.length;i++){
+        var start=ms[i].index;
+        var end=(i+1<ms.length)?ms[i+1].index:t.length;
+        var block=t.slice(start,end);
+        var firstNewline=block.indexOf('\n');
+        var titleLine=(firstNewline>-1)?block.slice(0,firstNewline):block;
+        titleLine=titleLine.replace(/^\s+/,'');
+        var tm=titleLine.match(/第\s*(\d+)\s*章[\s\u3000]*/);
+        var fc=tm?parseInt(tm[1],10):(i+1);
+        var ct=tm?titleLine.slice(tm[0].length).trim():('第'+fc+'章');
+
+        var bodyStart=-1;
+        var bodyRe=/【\s*正文\s*】|^\s*正文\s*$/m;
+        var bm=bodyRe.exec(block);
+        if(bm){
+          bodyStart=bm.index+bm[0].length;
+        }else{
+          var afterTitle=(firstNewline>-1)?block.slice(firstNewline+1):block;
+          var lines=afterTitle.split('\n');
+          for(var k=0;k<lines.length;k++){
+            var s=lines[k].trim();
+            if(!s)continue;
+            if(s.indexOf('【细纲】')===0||s.indexOf('【大纲】')===0)continue;
+            if(/^(核心事件|冲突阻力|爽点|结尾钩子|细纲)[：:]/.test(s))continue;
+            bodyStart=block.indexOf(lines[k]);
+            break;
+          }
+        }
+        var body=(bodyStart>-1)?block.slice(bodyStart):block;
+        arr.push({fileChapter:fc,title:ct,body:body});
+      }
+      return arr;
+    }
+
+    var rawChapters=splitChaptersByFullText(text);
+    logMsg('前端解析到 '+rawChapters.length+' 章','ok');
+    parsedChapters=rawChapters.map(function(ch,i){
+      var b=cleanBody(ch.body||'');
+      return{index:i+1,fileChapter:ch.fileChapter,title:ch.title,body:b,selected:true,wc:b.replace(/\s/g,'').length};
+    });
+    // --- 前端降级解析结束 ---
+
+    renderList();
+    input.value='';
+  };
+  r.readAsText(input.files[0]);
+}
+
+function renderList(){
+  var el=document.getElementById('chapterList'),st=parseInt(document.getElementById('pubStart')?.value||'1'),of=parseInt(document.getElementById('pubOffset')?.value||'0');
+  if(!parsedChapters.length){el.innerHTML='<p style="text-align:center;padding:1rem;color:#999;font-size:.8rem">上传TXT文件，自动解析章节</p>';return}
+  var pb=parsedChapters.filter(function(c){return c.index>of}).length;
+  document.getElementById('chCount').textContent='共'+parsedChapters.length+'章, 可发布'+pb+'章';
+  var h='<table><tr><th style="width:28px"></th><th>文件章</th><th style="width:30%">标题(可编辑)</th><th>发布章</th><th style="text-align:right">字数</th><th style="width:70px">操作</th></tr>';
+  for(var i=0;i<parsedChapters.length;i++){
+    var ch=parsedChapters[i],off=ch.index<=of;
+    h+='<tr class="'+(off?'disabled':'')+'"><td><input type="checkbox" '+(ch.selected&&!off?'checked':'')+' '+(off?'disabled':'')+' onchange="toggleCh('+i+',this.checked)"></td>'
+    +'<td>'+(ch.fileChapter||ch.index)+'</td>'
+    +'<td><input value="'+ch.title.replace(/"/g,'&quot;')+'" onchange="editTitle('+i+',this.value)" '+(off?'disabled':'')+'></td>'
+    +'<td>'+(off?'—':(st+ch.index-of))+'</td><td style="text-align:right">'+ch.wc+'</td>'
+    +'<td><button class="btn btn-sm btn-ghost" onclick="viewBody('+i+')" '+(off?'disabled':'')+' title="查看正文">📖</button>'
+    +'<button class="btn btn-sm btn-ghost" onclick="editBody('+i+')" '+(off?'disabled':'')+' title="AI修改">✏️</button></td></tr>';
+  }
+  el.innerHTML=h+'</table>';
+}
+function editTitle(i,v){var c=parsedChapters[i];if(c)c.title=v}
+function toggleCh(i,v){var c=parsedChapters[i];if(c)c.selected=v;renderList()}
+
+// ===== 正文查看 =====
+var curViewIdx=-1;
+function viewBody(i){
+  curViewIdx=i;
+  var ch=parsedChapters[i];if(!ch)return;
+  var el=document.getElementById('viewBodyBox');
+  if(!el){
+    var div=document.createElement('div');
+    div.id='viewBodyBox';
+    div.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.5);z-index:999;display:flex;align-items:center;justify-content:center';
+    div.innerHTML='<div style="background:white;border-radius:12px;padding:1.5rem;width:90%;max-width:750px;max-height:85vh;overflow-y:auto;box-shadow:0 4px 20px rgba(0,0,0,.2)">'
+      +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.5rem;border-bottom:1px solid #eee;padding-bottom:.5rem">'
+      +'<div><button class="btn btn-sm btn-outline" onclick="prevViewBody()">◀</button>'
+      +'<span id="vbTitle" style="font-weight:600;margin:0 .5rem"></span>'
+      +'<button class="btn btn-sm btn-outline" onclick="nextViewBody()">▶</button></div>'
+      +'<button onclick="closeViewBody()" style="background:none;border:none;font-size:1.2rem;cursor:pointer;color:#999">✕</button></div>'
+      +'<div id="vbBody" style="font-size:.85rem;line-height:1.8;white-space:pre-wrap;font-family:monospace"></div></div>';
+    document.body.appendChild(div);
+  }
+  document.getElementById('vbTitle').textContent='第'+(ch.fileChapter||ch.index)+'章 '+ch.title;
+  document.getElementById('vbBody').textContent=ch.body;
+  document.getElementById('viewBodyBox').style.display='flex';
+}
+function closeViewBody(){document.getElementById('viewBodyBox').style.display='none'}
+function nextViewBody(){if(curViewIdx>=0&&curViewIdx<parsedChapters.length-1){viewBody(curViewIdx+1)}}
+function prevViewBody(){if(curViewIdx>0){viewBody(curViewIdx-1)}}
+
+// 模态框
+var bodyEditorOpen=false;
+function editBody(i){
+  var ch=parsedChapters[i];if(!ch)return;
+  bodyEditorOpen=i;
+  var el=document.getElementById('bodyEditor');
+  if(!el){
+    // 第一次创建模态框
+    var div=document.createElement('div');
+    div.id='bodyEditor';
+    div.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.5);z-index:999;display:flex;align-items:center;justify-content:center';
+    div.innerHTML='<div style="background:white;border-radius:12px;padding:1.5rem;width:90%;max-width:720px;max-height:85vh;overflow-y:auto;box-shadow:0 4px 20px rgba(0,0,0,.2)">'
+      +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem">'
+      +'<h3 id="beTitle" style="font-size:1rem"></h3>'
+      +'<button onclick="closeBodyEditor()" style="background:none;border:none;font-size:1.2rem;cursor:pointer;color:#999">✕</button></div>'
+      +'<textarea id="beBody" style="width:100%;min-height:200px;padding:.5rem;border:1px solid #d1d5db;border-radius:6px;font-size:.82rem;line-height:1.6;font-family:monospace;margin-bottom:.75rem"></textarea>'
+      +'<div style="display:flex;gap:.5rem;margin-bottom:.75rem">'
+      +'<input id="bePrompt" placeholder="AI修改提示，如：合并被换行打断的引号内对话" style="flex:1;padding:.4rem;border:1px solid #d1d5db;border-radius:6px;font-size:.8rem">'
+      +'<button class="btn btn-sm btn-primary" onclick="aiModify()">🤖 AI分析</button></div>'
+      +'<div style="display:flex;gap:.5rem;flex-wrap:wrap">'
+      +'<button class="btn btn-sm btn-success" onclick="replaceBody()">✅ 替换原文</button>'
+      +'<button class="btn btn-sm btn-outline" onclick="closeBodyEditor()">取消</button>'
+      +'<span id="beStatus" style="font-size:.75rem;color:#666;line-height:2"></span></div></div>';
+    document.body.appendChild(div);
+  }
+  document.getElementById('beTitle').textContent='第'+(ch.fileChapter||ch.index)+'章 '+ch.title;
+  document.getElementById('beBody').value=ch.body;
+  document.getElementById('bePrompt').value='';
+  document.getElementById('beStatus').textContent='';
+  document.getElementById('bodyEditor').style.display='flex';
+}
+function closeBodyEditor(){document.getElementById('bodyEditor').style.display='none'}
+function replaceBody(){
+  var i=bodyEditorOpen,ch=parsedChapters[i];if(!ch)return;
+  ch.body=document.getElementById('beBody').value;
+  ch.wc=ch.body.replace(/\s/g,'').length;
+  closeBodyEditor();renderList();
+}
+async function aiModify(){
+  var i=bodyEditorOpen;if(i===false)return;
+  var body=document.getElementById('beBody').value,prompt=document.getElementById('bePrompt').value||'修复格式：合并引号内换行，删除多余空行，删除分隔线';
+  var st=document.getElementById('beStatus');st.textContent='⏳ AI分析中...';
+  try{
+    var r=await fetch('/api/deep-read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:'deep_read',original_text:'按照以下要求修改文本：'+prompt+'\n\n文本：\n'+body.slice(0,3000),stage:'novice'})});
+    if(!r.ok)throw Error('HTTP '+r.status);
+    var d=await r.json();
+    var modified=d.summary||d.result||'';
+    if(modified){document.getElementById('beBody').value=modified;st.textContent='✅ AI修改完成，点击"替换原文"生效'}else{st.textContent='❌ AI未返回修改结果'}
+  }catch(e){st.textContent='❌ '+e.message}
+}
+
+// ===== 任务列表（中文显示）=====
+var PLATFORM_NAMES={fanqie:'番茄',qidian:'起点',qqreading:'QQ阅读',jinjiang:'晋江'};
+var STATUS_NAMES={success:'成功',failed:'失败',pending:'等待',publishing:'发布中',cancelled:'已取消',skipped:'跳过',created:'已创建'};
+function fmtTime(iso){
+  if(!iso)return'-';
+  try{
+    var d=new Date(iso);
+    if(isNaN(d.getTime()))return iso.slice(0,16);
+    return d.getFullYear()+'-'+(d.getMonth()+1).toString().padStart(2,'0')+'-'+d.getDate().toString().padStart(2,'0')
+      +' '+d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0')+':'+d.getSeconds().toString().padStart(2,'0');
+  }catch(e){return iso.slice(0,16)}
+}
+
+async function saveCookie(){var inp=(document.getElementById('pubCookieInput')||{}).value||'',st=document.getElementById('cookieMsg');if(!inp){st.textContent='❌ 请粘贴Cookie';return}
+try{var cookies;if(inp.startsWith('['))cookies=JSON.parse(inp);else cookies=inp.split(/[;\n]/).map(function(s){return s.trim()}).filter(Boolean).map(function(p){var e=p.indexOf('=');return e>0?{name:p.slice(0,e).trim(),value:p.slice(e+1).trim()}:null}).filter(Boolean);
+// 自动设置域名和路径
+var url=document.getElementById('pubPlatformUrl').value.trim()||'https://fanqienovel.com/main/writer/';
+var domain=url.replace(/https?:\/\//,'').split('/')[0];
+cookies.forEach(function(c){if(!c.domain)c.domain='.'+domain;if(!c.path)c.path='/'});
+if(!cookies.length)throw Error('未解析到Cookie')
+var r=await fetch('/api/publish/cookies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({platform:document.getElementById('pubPlatform').value,cookies:cookies,user_agent:navigator.userAgent})});var d=await r.json();st.textContent=d.status==='saved'?'✅ 已保存('+cookies.length+'条)':'❌ '+(d.error||'失败')}catch(e){st.textContent='❌ '+e.message}}
+async function checkCookie(){var st=document.getElementById('cookieMsg');st.textContent='⏳检测中...';try{var r=await fetch('/api/publish/cookies/'+document.getElementById('pubPlatform').value+'/valid');var d=await r.json();st.textContent=d.valid?'✅ Cookie有效('+(d.cookie_count||0)+'条)':'❌ '+(d.message||'无效')}catch(e){st.textContent='❌ '+e.message}}
+async function loadTasks(){var el=document.getElementById('taskList');el.innerHTML='<p style="text-align:center;padding:.5rem;color:#999">加载中...</p>';try{var r=await fetch('/api/publish/tasks');var d=await r.json();var ts=d.tasks||d||[];if(!ts.length){el.innerHTML='<p style="text-align:center;padding:.5rem;color:#999">暂无任务</p>';return}
+el.innerHTML='<table><tr><th>平台</th><th>状态</th><th>章节</th><th>时间</th></tr>'+ts.slice(0,15).map(function(t){return'<tr><td>'+(PLATFORM_NAMES[t.platform]||t.platform||'-')+'</td><td>'+(STATUS_NAMES[t.status]||t.status||'-')+'</td><td title="'+(t.chapter_title||'').replace(/"/g,'&quot;')+'">'+((t.chapter_title||'-').slice(0,20))+'</td><td>'+(fmtTime(t.created_at))+  '</td></tr>'}).join('')+'</table>'}catch(e){el.innerHTML='<p style="color:#ef4444">'+e.message+'</p>'}}
+async function clearTasks(){try{await fetch('/api/publish/tasks/clear',{method:'POST'});loadTasks();document.getElementById('pubStatus').textContent='✅ 任务已清除'}catch(e){alert(e.message)}}
+async function executePublish(){
+  if(!validateReq()){alert('请填写所有必填字段');return}
+  var of=parseInt(document.getElementById('pubOffset').value);
+  var chs=parsedChapters.filter(function(c){return c.selected&&c.index>of});if(!chs.length){alert('无可用发布的章节（偏移章节已跳过）');return}
+  publishCancelled=false;
+  var st=parseInt(document.getElementById('pubStart').value);
+  var platform=document.getElementById('pubPlatform').value,noteBefore=(document.getElementById('pubNoteBefore')||{}).value||'',noteAfter=(document.getElementById('pubNoteAfter')||{}).value||'',scheduled=(document.getElementById('pubScheduled')||{}).value||'',btn=document.getElementById('pubBtn'),stopBtn=document.getElementById('stopBtn'),statusEl=document.getElementById('pubStatus');
+  btn.style.display='none';stopBtn.style.display='inline-flex';btn.disabled=true;
+  logMsg('🚀 批量发布 '+chs.length+' 章','info');
+
+  // 构建 chapters 数组
+  var chapters=[];
+  for(var i=0;i<chs.length;i++){
+    var ch=chs[i],chapterNum=st+ch.index-of;
+    chapters.push({title:'第'+chapterNum+'章 '+ch.title,content:ch.body,volume_name:'',author_note_before:noteBefore,author_note_after:noteAfter,chapter_number:chapterNum});
+  }
+
+  try{
+    var r=await fetch('/api/publish/batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({platform,novel_title:'AI小说',chapters,interval_minutes:0,start_at:scheduled||null})});
+    if(!r.ok){var et=await r.text();throw Error('HTTP '+r.status+': '+et.slice(0,100))}
+    var d=await r.json();
+    logMsg('✅ 成功 '+d.success+'/'+d.count+' 章','ok');
+    if(d.failed>0){logMsg('❌ 失败 '+d.failed+' 章','err')}
+    statusEl.textContent='✅ 完成:'+d.success+'成功,'+d.failed+'失败';
+  }catch(e){
+    logMsg('❌ 批量创建失败: '+e.message,'err');
+    statusEl.textContent='❌ 失败: '+e.message;
+  }
+
+  logMsg('📈 发布任务创建完成','info');
+  btn.style.display='inline-flex';stopBtn.style.display='none';btn.disabled=false;loadTasks()
+}
+function stopPublish(){publishCancelled=true;logMsg('⏹ 正在停止...','warn');document.getElementById('stopBtn').disabled=true}
+
+checkConn();loadSavedSettings();
+</script>
+</body>
+</html>

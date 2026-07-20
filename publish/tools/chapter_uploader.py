@@ -94,21 +94,58 @@ class ChapterParser:
         关键点: 装饰线 ━━━ 不是章节分隔符，第 X 章 才是。
         """
         content = self.raw_content
+        _log.info(f"📄 文件内容长度: {len(content)} 字符")
 
-        # 用章节标题作为分隔符
+        # 🔍 调试：检查文件开头的1000字符
+        _log.info(f"📄 文件开头: {repr(content[:1000])}")
+
+        # ChapterParser._parse 内替换正则
         chapter_starts = list(re.finditer(
-            r'^第\s*(\d+)\s*章\s*(.*?)$',
+            r'[ \t\u3000]*第\s*([0-9一二三四五六七八九十百零]+)\s*章[ \t\u3000]*([^\n【]*?)(?=\s*(?:【|$|\n))',
             content,
             re.MULTILINE
         ))
 
+        _log.info(f"🔍 正则匹配到 {len(chapter_starts)} 个章节标题")
+
+        def _cn_num(s):
+            if s.isdigit(): return int(s)
+            m = re.match(r"^[零一二三四五六七八九十百]+$", str(s))
+            if not m: return 0
+            cn = {"零":0,"一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10,"百":100}
+            total, tmp = 0, 0
+            for ch in str(s):
+                v = cn.get(ch, 0)
+                if v >= 10: total += tmp * v if tmp else v; tmp = 0
+                else: tmp += v
+            return total + tmp
+
+        # 解析所有候选章节
+        candidates = []
         for i, match in enumerate(chapter_starts):
-            file_chapter = int(match.group(1))
+            raw = match.group(1)
+            fc = _cn_num(raw)
+            if fc == 0: continue
             title = match.group(2).strip()
+            candidates.append((fc, title, match.start(), match.end()))
+
+        # 过滤：计算中位数，只保留偏离 < 100 的章节
+        if not candidates:
+            return
+        nums = sorted([c[0] for c in candidates])
+        median = nums[len(nums)//2]
+        filtered = [c for c in candidates if abs(c[0] - median) < 100]
+
+        _log.info(f"🔍 过滤后保留 {len(filtered)} 个章节 (中位数={median})")
+
+        # 预计算 ends 列表
+        ch_ends = [c[2] for c in filtered]  # match.start() of each chapter
+        for idx, (fc, title, start, end) in enumerate(filtered):
+            file_chapter = fc
 
             # 章节正文：从当前章标题后到下个章标题前（或文件结尾）
-            ch_start = match.end()
-            ch_end = chapter_starts[i + 1].start() if i + 1 < len(chapter_starts) else len(content)
+            ch_start = end  # end of current match
+            ch_end = ch_ends[idx + 1] if idx + 1 < len(ch_ends) else len(content)
             chapter_block = content[ch_start:ch_end]
 
             # 分割创作备注和正文
@@ -129,55 +166,134 @@ class ChapterParser:
             self.chapters.append(parsed)
 
     def _split_meta_body(self, block: str) -> tuple[str, list[str]]:
-        """分割创作备注和正文"""
-        lines = block.split("\n")
+        """分割创作备注和正文
+
+        按优先级依次尝试以下标记：
+          1. 【正文】  — 带方括号的标准标记
+          2. 正文      — 不带方括号的裸标记（独占一行或行首出现）
+          3. 无标记    — 自动检测正文起点（跳过细纲/备注行）
+        """
         metadata = []
+
+        # ---- 优先级 1: 【正文】 ----
+        m = re.search(r'【正文】', block)
+        if m:
+            meta_part = block[:m.start()]
+            body_text = block[m.end():]
+            for line in meta_part.split('\n'):
+                s = line.strip()
+                if s and not s.startswith('━━━'):
+                    metadata.append(s)
+            return body_text.strip(), metadata
+
+        # ---- 优先级 2: 裸 "正文"（独占一行，或行首出现） ----
+        #    匹配 "正文" 单独成行，或者 "正文" 后紧跟内容
+        m = re.search(r'(?:^|\n)\s*正文[　\s]*', block)
+        if m:
+            meta_part = block[:m.start()]
+            body_text = block[m.end():]
+            for line in meta_part.split('\n'):
+                s = line.strip()
+                if s and not s.startswith('━━━'):
+                    if any(kw in s for kw in ['核心事件', '冲突阻力', '爽点', '结尾钩子', '细纲']):
+                        metadata.append(s)
+            return body_text.strip(), metadata
+
+        # ---- 优先级 3: 无标记，自动检测正文起点 ----
+        #    跳过标题残留、细纲行、分隔线，找到第一段"正常正文"
+        lines = block.split('\n')
         body_start = 0
+        skip_keywords = ['核心事件', '冲突阻力', '爽点', '结尾钩子', '细纲', '【细纲】', '【大纲】']
 
         for i, line in enumerate(lines):
-            stripped = line.strip()
-            if stripped == "正文":
-                body_start = i + 1
-                break
-            if stripped and not stripped.startswith("━━━"):
-                # 收集备注行（核心事件/冲突阻力/爽点/结尾钩子）
-                if any(kw in stripped for kw in ["核心事件", "冲突阻力", "爽点", "结尾钩子"]):
-                    metadata.append(stripped)
+            s = line.strip()
+            if not s:
+                continue
+            if s.startswith('━━━'):
+                continue
+            # 如果是细纲/备注行，记录并跳过
+            if any(kw in s for kw in skip_keywords):
+                metadata.append(s)
+                continue
+            # 到这里说明是第一行正文内容
+            body_start = i
+            break
 
-        body = "\n".join(lines[body_start:])
-        return body.strip(), metadata
+        body_text = '\n'.join(lines[body_start:])
+        return body_text.strip(), metadata
 
     def _normalize_body(self, body: str) -> str:
-        """规范化正文格式
+        """规范化正文格式"""
+        # 1. 删除 ━━━ 分隔线
+        body = re.sub(r'[━\-=]{10,}', '', body)
 
-        规则:
-          1. 移除多余空行（保留段落间的一个空行）
-          2. 确保句号后有换行（句号即换行风格）
-          3. 引号内对话保持完整段落
-          4. 移除或替换破折号
+        # 2. 删除残留的标记符号（【正文】和裸"正文"行）
+        body = re.sub(r'【细纲】|【正文】|【大纲】', '', body)
+        body = re.sub(r'^\s*正文\s*$', '', body, flags=re.MULTILINE)
+
+        # 3. 删除细纲行（向后兼容）
+        body = re.sub(r'^.*?细纲[：:].*$', '', body, flags=re.MULTILINE)
+
+        # 4. 替换破折号
+        body = body.replace('——', ' — ')
+
+        # 5. 合并引号内被换行打断的对话
+        body = self._merge_quoted_lines(body)
+
+        # 6. 压缩连续空行
+        body = re.sub(r'\n{3,}', '\n\n', body)
+
+        # 7. 删除仅由空白组成的行
+        body = re.sub(r'^\s+$', '', body, flags=re.MULTILINE)
+
+        return body.strip()
+
+    def _merge_quoted_lines(self, text: str) -> str:
+        """合并引号内被换行打断的内容
+        
+        处理场景:
+          1. "内容\n内容" → "内容内容"
+          2. "内容\n\n内容" → "内容内容"  
+          3. 孤立引号行: \n" → 删除
+          4. 中文引号「」和英文引号 ""
         """
-        # 替换破折号为普通空格
-        body = body.replace("——", " — ")
-
-        # 确保每个句号后有换行
-        # 但保持引号内的内容不被打断
-        lines = body.split("\n")
-        normalized = []
-        for line in lines:
-            line = line.strip()
-            if not line:
-                continue
-            # 对每行进行处理：句号后如果是非引号结束则加换行
-            processed = self._process_line(line)
-            normalized.append(processed)
-
-        # 合并
-        result = "\n".join(normalized)
-
-        # 清理多余空行
-        result = re.sub(r"\n{3,}", "\n\n", result)
-
-        return result.strip()
+        # 策略1: 处理成对引号内的换行（支持多行）
+        # 匹配模式：开引号 + 内容(含换行) + 闭引号
+        for quote_pair in [('"', '"'), ('"', '"'), ('「', '」'), ('『', '』')]:
+            open_q, close_q = quote_pair
+            
+            # 转义特殊字符用于正则
+            open_esc = re.escape(open_q)
+            close_esc = re.escape(close_q)
+            
+            # 匹配开引号到闭引号之间的所有换行并删除
+            # 使用 DOTALL 让 . 匹配换行符
+            pattern = f'{open_esc}([^{open_esc}{close_esc}]*?){close_esc}'
+            
+            def replace_newlines(match):
+                content = match.group(1)
+                # 删除内容中的所有换行符（包括 \r\n 和 \n）
+                cleaned = re.sub(r'\r?\n\s*', '', content)
+                return f'{open_q}{cleaned}{close_q}'
+            
+            text = re.sub(pattern, replace_newlines, text, flags=re.DOTALL)
+        
+        # 策略2: 处理孤立的引号行（只有引号+空白+换行）
+        # 例如: \n"  或  \n「  这样的孤立引号
+        text = re.sub(r'^\s*[""「『]\s*$', '', text, flags=re.MULTILINE)
+        
+        # 策略3: 处理引号后紧跟换行的情况（如果下一行不是闭合引号）
+        # 这种情况通常是排版错误，删除多余换行
+        for quote in ['"', '"', '「', '』']:
+            # 如果引号后面是换行，且下一行开头不是文字，则删除换行
+            text = re.sub(
+                f'({re.escape(quote)})\r?\n(\s*$)',
+                r'\1',
+                text,
+                flags=re.MULTILINE
+            )
+        
+        return text
 
     def _process_line(self, line: str) -> str:
         """处理单行文本的格式"""
@@ -190,18 +306,10 @@ class ChapterParser:
             ch.upload_chapter = ch.file_chapter + offset
             ch.raw_title = f"第{ch.upload_chapter}章 {ch.title}"
 
-    def get_upload_list(self) -> list[dict]:
-        """获取上传列表（用于 publish 模块）"""
-        return [
-            {
-                "file_chapter": ch.file_chapter,
-                "upload_chapter": ch.upload_chapter,
-                "title": ch.title,
-                "body": ch.body,
-                "word_count": ch.word_count,
-            }
-            for ch in self.chapters
-        ]
+    def get_upload_list(self, limit=None):
+        if limit is None:
+            return self.chapters  # 返回全部
+        return self.chapters[:limit]
 
     def export_preview(self, output_dir: str, start_from: int = 0):
         """导出预览文件到目录"""
@@ -322,12 +430,12 @@ class ChapterUploader:
                 resp = add_publish_task(
                     platform="fanqie",
                     novel_title=self.novel_title,
-                    chapter_title=chapter_title,
+                    chapter_title=ch.title,
                     chapter_content=ch.body,
                 )
                 return {
                     "chapter": ch.upload_chapter,
-                    "title": chapter_title,
+                    "title": ch.title,
                     "task_id": resp.get("task_id"),
                     "status": resp.get("status", "error"),
                 }

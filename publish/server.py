@@ -8,6 +8,7 @@ Rollback: python publish/tools/backup.py restore latest
 """
 from __future__ import annotations
 import logging
+import re
 from datetime import datetime
 from typing import Optional
 
@@ -43,12 +44,21 @@ def stop_scheduler():
 
 def add_publish_task(platform, novel_title, chapter_title, chapter_content,
                      author_note_before="", author_note_after="",
-                     volume_name="", scheduled_at=None):
+                     volume_name="", chapter_number=None, scheduled_at=None):
     if not _scheduler:
         return {"error": "Not initialized", "status": "error"}
     novel = NovelInfo(title=novel_title, platform=Platform(platform))
     note = AuthorNote(before_content=author_note_before, after_content=author_note_after)
-    chapter = Chapter(title=chapter_title, content=chapter_content, volume_name=volume_name, author_note=note)
+    
+    # 如果提供了 chapter_number，将其添加到标题中
+    full_chapter_title = chapter_title
+    if chapter_number is not None:
+        if not re.match(r'^第\s*\d+\s*章', chapter_title):
+            full_chapter_title = f"第{chapter_number}章 {chapter_title}"
+        else:
+            full_chapter_title = re.sub(r'^第\s*\d+\s*章', f'第{chapter_number}章', chapter_title)
+    
+    chapter = Chapter(title=full_chapter_title, content=chapter_content, volume_name=volume_name, author_note=note)
     sd = None
     if scheduled_at:
         try:
@@ -60,25 +70,36 @@ def add_publish_task(platform, novel_title, chapter_title, chapter_content,
 
 
 def add_batch_tasks(platform, novel_title, chapters, interval_minutes=0, start_at=None):
-    if not _scheduler:
+    """Execute batch immediately (same as sequential /execute calls)."""
+    if not _cookie_mgr:
         return {"error": "Not initialized", "status": "error"}
-    novel = NovelInfo(title=novel_title, platform=Platform(platform))
-    clist = []
-    for ch in chapters:
-        note = AuthorNote(
-            before_content=ch.get("author_note_before", ""),
-            after_content=ch.get("author_note_after", ""),
+    results = []
+    for i, ch in enumerate(chapters):
+        chapter_title = ch.get("title", "")
+        chapter_content = ch.get("content", "")
+        note_before = ch.get("author_note_before", "")
+        note_after = ch.get("author_note_after", "")
+        chapter_number = ch.get("chapter_number", None)
+        # Add chapter number prefix if missing from title
+        if chapter_number and not re.match(r'^第\s*\d+\s*章', chapter_title):
+            chapter_title = f"第{chapter_number}章 {chapter_title}"
+        # 计算定时：start_at + i * interval_minutes
+        scheduled = start_at
+        if scheduled and interval_minutes > 0:
+            from datetime import timedelta
+            dt = datetime.fromisoformat(scheduled) + timedelta(minutes=i * interval_minutes)
+            scheduled = dt.isoformat()
+        r = execute_publish_now(
+            platform=platform, novel_title=novel_title,
+            chapter_title=chapter_title, chapter_content=chapter_content,
+            chapter_number=chapter_number,
+            scheduled_at=scheduled,
+            author_note_before=note_before,
+            author_note_after=note_after,
         )
-        clist.append(Chapter(title=ch.get("title", ""), content=ch.get("content", ""),
-                             volume_name=ch.get("volume_name", ""), author_note=note))
-    sd = None
-    if start_at:
-        try:
-            sd = datetime.fromisoformat(start_at)
-        except ValueError:
-            pass
-    tasks = _scheduler.add_batch(novel, clist, interval_minutes, sd)
-    return {"task_ids": [t.id for t in tasks], "count": len(tasks), "status": "created"}
+        results.append(r)
+    ok = sum(1 for r in results if r.get("status") in ("success", "pending"))
+    return {"results": results, "success": ok, "failed": len(results) - ok, "count": len(results)}
 
 
 def cancel_task(task_id):
@@ -110,8 +131,11 @@ def list_tasks(limit=50):
     if not _scheduler:
         return []
     tasks = _scheduler.get_all_tasks(limit=limit)
-    return [{"task_id": t.id, "chapter_title": t.chapter.title,
-             "status": t.status.value, "created_at": t.created_at,
+    return [{"task_id": t.id, 
+             "platform": t.platform.value,
+             "chapter_title": t.chapter.title,
+             "status": t.status.value, 
+             "created_at": t.created_at,
              "error_message": t.error_message[:100] if t.error_message else ""}
             for t in tasks]
 
@@ -142,7 +166,7 @@ def _record_task(platform, novel_title, chapter_title, chapter_content,
 
 def execute_publish_now(platform, novel_title, chapter_title, chapter_content,
                         author_note_before="", author_note_after="",
-                        scheduled_at=None):
+                        chapter_number=None, scheduled_at=None):
     """直接执行发布（不经过调度器）"""
     import asyncio, time
 
@@ -172,8 +196,26 @@ def execute_publish_now(platform, novel_title, chapter_title, chapter_content,
         except (ValueError, AttributeError):
             pass
 
-    chapter = Chapter(title=chapter_title, content=chapter_content,
+    # 如果提供了 chapter_number，将其添加到标题中
+    full_chapter_title = chapter_title
+    if chapter_number is not None:
+        # 检查标题是否已经包含章号
+        if not re.match(r'^第\s*\d+\s*章', chapter_title):
+            full_chapter_title = f"第{chapter_number}章 {chapter_title}"
+            _log.info("Server: Merged chapter_number %d into title: '%s'", chapter_number, full_chapter_title)
+        else:
+            # 标题已有章号，替换为正确的章号
+            old_title = chapter_title
+            full_chapter_title = re.sub(r'^第\s*\d+\s*章', f'第{chapter_number}章', chapter_title)
+            _log.info("Server: Replaced chapter number in title: '%s' -> '%s'", old_title, full_chapter_title)
+    else:
+        _log.warning("Server: chapter_number is None, using original title: '%s'", chapter_title)
+
+    chapter = Chapter(title=full_chapter_title, content=chapter_content,
                       author_note=note, scheduled_time=scheduled_dt)
+    
+    _log.info("Server: Created Chapter object with title='%s' (length=%d)", 
+              chapter.title, len(chapter.title))
 
     start = time.time()
     try:
@@ -186,11 +228,11 @@ def execute_publish_now(platform, novel_title, chapter_title, chapter_content,
             elapsed = time.time() - start
             now = datetime.now().isoformat()
             # 记录到发布队列
-            _record_task(platform, novel_title, chapter_title, chapter_content,
+            _record_task(platform, novel_title, full_chapter_title, chapter_content,
                          author_note_before, author_note_after,
                          result.status, result.error_message, now)
             return {
-                "chapter_title": chapter_title,
+                "chapter_title": full_chapter_title,
                 "status": "success" if result.status.value == "success" else "failed",
                 "error_message": result.error_message,
                 "elapsed_seconds": round(elapsed, 1),
@@ -200,10 +242,10 @@ def execute_publish_now(platform, novel_title, chapter_title, chapter_content,
     except Exception as e:
         elapsed = round(time.time() - start, 1)
         now = datetime.now().isoformat()
-        _record_task(platform, novel_title, chapter_title, chapter_content,
+        _record_task(platform, novel_title, full_chapter_title, chapter_content,
                      author_note_before, author_note_after,
                      TaskStatus.FAILED, str(e), now)
-        return {"chapter_title": chapter_title, "status": "failed",
+        return {"chapter_title": full_chapter_title, "status": "failed",
                 "error_message": str(e), "elapsed_seconds": elapsed}
 
 
@@ -302,6 +344,8 @@ try:
         novel_title: str
         chapter_title: str
         chapter_content: str
+        chapter_number: int | None = None
+        platform_url: str = ""
         author_note_before: str = ""
         author_note_after: str = ""
         scheduled_at: str | None = None
@@ -321,11 +365,14 @@ try:
 
     @publish_router.post("/execute")
     def api_execute(req: PublishRequest):
+        _log.info("API /execute received: chapter_title='%s', chapter_number=%s", 
+                  req.chapter_title, req.chapter_number)
         return execute_publish_now(
             platform=req.platform, novel_title=req.novel_title,
             chapter_title=req.chapter_title, chapter_content=req.chapter_content,
             author_note_before=req.author_note_before,
             author_note_after=req.author_note_after,
+            chapter_number=req.chapter_number,
             scheduled_at=req.scheduled_at,
         )
 
@@ -336,6 +383,7 @@ try:
             chapter_title=req.chapter_title, chapter_content=req.chapter_content,
             author_note_before=req.author_note_before,
             author_note_after=req.author_note_after,
+            chapter_number=req.chapter_number,
         )
 
     @publish_router.post("/batch")
@@ -389,6 +437,36 @@ try:
     def api_check_cookie(platform: str):
         return check_cookie_valid(platform)
 
+    
+        
+
+    @publish_router.post("/parse-txt")
+    def api_parse_txt(body: dict):
+        """Parse TXT content into chapters using ChapterParser."""
+        import tempfile, os
+        text = body.get("text", "")
+        filepath = body.get("filepath", "")
+        if filepath:
+            from .tools.chapter_uploader import ChapterParser
+            parser = ChapterParser(filepath)
+            return {"chapters": parser.get_upload_list(), "count": len(parser.chapters)}
+        if not text:
+            return {"chapters": [], "count": 0}
+        tmp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", suffix=".txt", delete=False)
+        tmp.write(text)
+        tmp.close()
+        try:
+            from .tools.chapter_uploader import ChapterParser
+            parser = ChapterParser(tmp.name)
+            all_chapters = parser.chapters  # 直接取全部原始数据
+            return {
+                "chapters": all_chapters,
+                "count": len(all_chapters),
+                "message": "强制返回全部章节，无视limit"
+            }
+        finally:
+            os.unlink(tmp.name)
+
     @publish_router.get("/debug")
     def api_debug():
         info = {"cookie_mgr_initialized": _cookie_mgr is not None}
@@ -402,4 +480,3 @@ try:
    
 except ImportError:
     _log.info("FastAPI not available, publish router not created")
-    publish_router = None

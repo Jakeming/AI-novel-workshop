@@ -41,6 +41,12 @@ class FanqieAdapter(PlatformAdapter):
             (是否登录成功, 当前浏览器中的cookies)
         """
         _log.info("Fanqie: logging in...")
+
+        # 确保每个 cookie 都有 path
+        for c in cookie_jar.cookies:
+            if "path" not in c:
+                c["path"] = "/"
+
         await self.browser.set_cookies(cookie_jar.cookies)
         result = await self.browser.navigate(self._base_url)
         if not result.success:
@@ -57,25 +63,36 @@ class FanqieAdapter(PlatformAdapter):
 
         # Cookie 无效，检查是否跳转到登录页
         current_url = await self.browser.get_current_url()
-        if "login" in current_url:
-            _log.info("Fanqie: redirected to login page. Waiting 60s for manual login...")
-            _log.info("Fanqie: browser is open - please log in manually within 60 seconds")
+        _log.info("Fanqie: current URL: %s", current_url)
+
+        if "login" in current_url or "passport" in current_url:
+            _log.info("=" * 50)
+            _log.info("Fanqie: 请在打开的浏览器中手动登录（最长等待60秒）")
+            _log.info("Fanqie: 登录完成后系统会自动继续")
+            _log.info("=" * 50)
 
             # 等待用户手动登录（最多60秒）
             for i in range(60):
                 await self.browser.wait_for_time(1)
                 ok = await self._check_login_status()
                 if ok:
-                    _log.info("Fanqie: manual login detected after %ds", i + 1)
+                    _log.info("Fanqie: 手动登录成功（%ds）", i + 1)
                     cookies = await self.browser.get_cookies()
                     return True, cookies
+                # 每5秒检查一次URL是否变化
+                if i % 5 == 0 and i > 0:
+                    cur = await self.browser.get_current_url()
+                    if "login" not in cur and "passport" not in cur:
+                        _log.info("Fanqie: URL changed to %s, assuming logged in", cur)
+                        cookies = await self.browser.get_cookies()
+                        return True, cookies
 
-            _log.warning("Fanqie: manual login timeout (60s)")
+            _log.warning("Fanqie: 手动登录超时（60s）")
             return False, []
 
-        # 既未登录也未跳转到登录页
-        _log.warning("Fanqie: unexpected page state")
-        return False, []
+        # 既未登录也未跳转到登录页 - 尝试直接发布
+        _log.warning("Fanqie: 未知页面状态（%s），尝试继续", current_url)
+        return True, await self.browser.get_cookies()
 
     async def _check_login_status(self) -> bool:
         for sel in [".slogin-user-avatar", ".muye-header-user"]:
@@ -93,7 +110,7 @@ class FanqieAdapter(PlatformAdapter):
 
     async def publish_chapter(self, novel: NovelInfo, chapter: Chapter) -> PublishResult:
         """完整流程: 导航→填章节号→填标题→填正文→作者有话说→下一步→错别字弹窗→全面检测→弹窗→AI→定时→确认"""
-        _log.info("Fanqie: publishing '%s'", chapter.title)
+        _log.info("Fanqie: publishing '%s' (title length: %d)", chapter.title, len(chapter.title))
         start = datetime.now()
 
         try:
@@ -105,9 +122,30 @@ class FanqieAdapter(PlatformAdapter):
             await self.browser.wait_for_time(4)
 
             # 2. 填章节号
+            _log.info("Fanqie: Extracting chapter number from title: '%s'", chapter.title)
             ch_num = re.search(r'\d+', chapter.title)
             if ch_num:
-                await self._fill_field(ch_num.group(), ['input.serial-input.byte-input'])
+                _log.info("Fanqie: Found chapter number: '%s'", ch_num.group())
+                success = await self._fill_field(ch_num.group(), ['input.serial-input.byte-input'])
+                if success:
+                    _log.info("Fanqie: chapter number filled: %s", ch_num.group())
+                    # 验证是否填写成功
+                    await self.browser.wait_for_time(0.5)
+                    filled_value = await self.browser.evaluate(
+                        "document.querySelector('input.serial-input.byte-input')?.value || ''"
+                    )
+                    _log.info("Fanqie: Input field value after fill: '%s'", filled_value)
+                    if filled_value != ch_num.group():
+                        _log.warning(
+                            "Fanqie: chapter number mismatch! Expected '%s', got '%s'. Retrying...",
+                            ch_num.group(), filled_value
+                        )
+                        # 重试一次
+                        await self._fill_field(ch_num.group(), ['input.serial-input.byte-input'])
+                else:
+                    _log.error("Fanqie: failed to fill chapter number")
+            else:
+                _log.error("Fanqie: NO chapter number found in title '%s' - THIS IS THE BUG!", chapter.title)
             await self.browser.wait_for_time(1)
 
             # 3. 填标题(去章号)
@@ -179,9 +217,18 @@ class FanqieAdapter(PlatformAdapter):
     # ============================================================
 
     async def _fill_title(self, title: str) -> bool:
-        for sel in ['div.serial-editor-input-hint input.serial-input', 'input.serial-input']:
+        for sel in ['div.serial-editor-input-hint input.serial-input']:
             if (await self.browser.fill(sel, title)).success:
+                _log.info("Fanqie: title filled using selector: %s", sel)
                 return True
+
+        # 备用策略：使用更精确的选择器，避开章节号输入框
+        for sel in ['input.serial-input:not(.byte-input)', 'input[placeholder*="标题"]']:
+            if (await self.browser.fill(sel, title)).success:
+                _log.info("Fanqie: title filled using fallback selector: %s", sel)
+                return True
+
+        _log.warning("Fanqie: failed to fill title")
         return False
 
     async def _fill_content(self, content: str) -> bool:

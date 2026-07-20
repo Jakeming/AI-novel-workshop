@@ -1,6 +1,8 @@
 """
 server.py — FastAPI server for Deconstruct Studio AI Engine.
 Uses configurable DB (SQLite dev / PostgreSQL prod).
+
+v0.2.1: 无 API Key 也可正常启动（LLM 延迟初始化 + fallback 模式）。
 """
 import os, logging, urllib.request, json, re, random, sys, asyncio
 from datetime import datetime
@@ -9,6 +11,7 @@ from fastapi import FastAPI, HTTPException, Depends
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+from contextlib import asynccontextmanager
 
 # 确保项目根目录在 sys.path 中（兼容 uvicorn 和直接运行两种方式）
 _project_root = str(Path(__file__).resolve().parent.parent)
@@ -18,6 +21,14 @@ _ai_engine_root = str(Path(__file__).resolve().parent)
 if _ai_engine_root not in sys.path:
     sys.path.insert(0, _ai_engine_root)
 
+# ---- 1. 日志器最早定义，避免后续 ImportError 处理块里 NameError ----
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+_log = logging.getLogger(__name__)
+
+# ---- 2. 业务依赖导入 ----
 from models.schemas import Stage, SimilarityInput
 from validation.service import ValidationService
 from core.llm import LLM
@@ -28,7 +39,7 @@ from probe.context import ProbeContextLoader, ProbeContext
 from probe.context import RejectionLoopProbe, InspirationPollutionProbe
 from probe.context import SkeletonDiversityProbe, AbuseProbe, RateLimitProbe
 
-# 发布模块集成
+# ---- 3. 发布模块集成（可选） ----
 try:
     from publish.server import (
         init_publish_module,
@@ -39,33 +50,45 @@ try:
     _PUBLISH_ENABLED = True
 except ImportError:
     _PUBLISH_ENABLED = False
-    _log = logging.getLogger(__name__)
     _log.warning("Publish module not available (publish/ directory missing?)")
 
-_log = logging.getLogger(__name__)
-app = FastAPI(title="Deconstruct Studio AI Engine", version="0.2.0")
+# ---- 4. lifespan 生命周期（替代弃用的 @app.on_event） ----
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """应用生命周期：启动调度器 → 运行 → 关闭调度器。"""
+    if _PUBLISH_ENABLED:
+        await start_scheduler()
+        _log.info("Publish scheduler started")
+    yield
+    if _PUBLISH_ENABLED:
+        stop_scheduler()
+        _log.info("Publish scheduler stopped")
+
+# ---- 5. 创建 app（只创建一次，带 lifespan） ----
+app = FastAPI(title="Deconstruct Studio AI Engine", version="0.2.1", lifespan=lifespan)
+
+# ---- 6. 发布模块初始化 + 路由挂载（必须在 app 创建之后） ----
+_data_dir = Path(__file__).resolve().parent.parent / "data"
+_data_dir.mkdir(exist_ok=True)
+if _PUBLISH_ENABLED:
+    init_publish_module(str(_data_dir))
+    if publish_router:
+        app.include_router(publish_router)
+        _log.info("Publish module mounted at /api/publish")
+
 
 # --- Sentence splitting (respects quoted dialogue) ---
 
 def _split_sentences(text: str) -> list[str]:
-    """Split text into sentences, preserving quoted dialogue integrity.
-
-    Periods / exclamation / question marks inside "" (Chinese double quotes)
-    are treated as part of the quoted speech, NOT as sentence boundaries.
-    Newlines and unquoted delimiters still split normally.
-    """
+    """Split text into sentences, preserving quoted dialogue integrity."""
     if not text:
         return []
-
     sentences = []
     start = 0
     in_quotes = False
-    quote_chars = {'"', '\u201c', '\u201d'}  # " and ""
-
+    quote_chars = {'"', '\u201c', '\u201d'}
     for i, ch in enumerate(text):
         if ch in quote_chars:
-            # \u201c = left double quote (enters quote), \u201d = right (exits);
-            # plain " toggles for compatibility
             if ch == '\u201c':
                 in_quotes = True
             elif ch == '\u201d':
@@ -73,31 +96,22 @@ def _split_sentences(text: str) -> list[str]:
             else:
                 in_quotes = not in_quotes
             continue
-
         if ch in '。！？\n.!?' and not in_quotes:
             sent = text[start:i].strip()
             if sent:
                 sentences.append(sent)
             start = i + 1
-
-    # Last segment
     if start < len(text):
         last = text[start:].strip()
         if last:
             sentences.append(last)
-
     return sentences
 
 
 # --- Dynamic fallback: generates input-aware mock data ---
 
 def _generate_fallback_dict(task_name: str, original_text: str) -> dict:
-    """Generate fallback data that varies based on input text characteristics.
-
-    This allows the frontend to demonstrate dynamic behavior even without
-    an LLM API key. The output reflects the input's length, sentence structure,
-    and keywords — not just static template text.
-    """
+    """Generate fallback data that varies based on input text characteristics."""
     if not original_text:
         return dict(FALLBACK.get(task_name, {}))
 
@@ -109,7 +123,6 @@ def _generate_fallback_dict(task_name: str, original_text: str) -> dict:
     first_sent = sents[0][:80] if sents else ""
     has_dialogue = "说" in text or "道" in text
 
-    # Guess genre from keywords
     genre_keywords = {
         "科幻": ["未来", "科技", "星际", "AI", "机器", "量子", "宇宙", "飞船"],
         "奇幻": ["魔法", "龙", "精灵", "剑", "巫师", "咒语", "传说", "神"],
@@ -121,8 +134,7 @@ def _generate_fallback_dict(task_name: str, original_text: str) -> dict:
     detected_genres = [g for g, kws in genre_keywords.items() if any(kw in text for kw in kws)]
     primary_genre = detected_genres[0] if detected_genres else "都市"
 
-    # Emotion curve: distribute points across text
-    random.seed(hash(text) % (2**31))  # deterministic from text content
+    random.seed(hash(text) % (2**31))
     positions = sorted(set([0] + random.sample(range(0, max(1, char_count)), min(7, char_count)) + [char_count - 1]))[:10]
     emotion_curve = []
     for i, p in enumerate(positions):
@@ -130,7 +142,6 @@ def _generate_fallback_dict(task_name: str, original_text: str) -> dict:
         a = round(random.uniform(0.2, 1.0), 2)
         emotion_curve.append({"position": p, "valence": v, "arousal": a})
 
-    # Hooks at key positions
     hook_types = ["悬念", "冲突爆发", "情感冲击", "反转", "伏笔", "高潮"]
     step = max(1, sent_count // 6)
     hooks = []
@@ -140,7 +151,6 @@ def _generate_fallback_dict(task_name: str, original_text: str) -> dict:
         if pos > 0:
             hooks.append({"position": pos, "type": hook_types[len(hooks) % len(hook_types)]})
 
-    # Internet memes from dialogue or genre defaults
     internet_memes = []
     for phrase in re.findall(r'[""]([^""]{4,20})[""]', text)[:3]:
         pos = text.find(phrase)
@@ -153,7 +163,6 @@ def _generate_fallback_dict(task_name: str, original_text: str) -> dict:
               "都市": [{"term": "破防了", "type": "社会热梗"}]}
         internet_memes = gm.get(primary_genre, [{"term": "我太难了", "type": "社会热梗"}])
 
-    # Story framework
     frameworks = {
         "科幻": "赛博朋克式觉醒：日常→异常发现→系统对抗→真相揭露",
         "奇幻": "英雄之旅变形版：以'突变'开场切入核心冲突",
@@ -164,7 +173,6 @@ def _generate_fallback_dict(task_name: str, original_text: str) -> dict:
     }
     story_framework = frameworks.get(primary_genre, "经典三幕式：建置→对抗→解决")
 
-    # Character arcs
     chars = list(set(re.findall(r'[（(]?([一-鿿]{2,4})[）)]', text)))[:3] or ["主角", "配角"]
     character_arcs = [{"character": c, "arc_type": t,
         "description": f"从{random.choice(['迷茫','天真','逃避'])}到{random.choice(['坚定','成熟','担当'])}"}
@@ -328,21 +336,12 @@ _ARRAY_FIELDS_DEEPREAD = {
     "hooks", "internet_memes", "character_arcs", "emotion_curve", "paragraph_functions", "key_insights",
 }
 _ARRAY_FIELDS_DECONSTRUCT = {
-    "portable_framework",           # 新五层架构：可复用创作范式
-    "plot_outline",                 # 本书专属：情节主线大纲
-    "highlight_scenes",             # 本书专属：名场面
-    "internet_memes",               # 本书专属：网络梗/标志性语言
-    "author_craft_notes",           # 本书专属：写作技法笔记
-    # backward-compat fields:
+    "portable_framework", "plot_outline", "highlight_scenes", "internet_memes", "author_craft_notes",
     "portable_logic", "specific_elements",
 }
 _ARRAY_FIELDS_SKELETON = set()
 _ARRAY_FIELDS_STRIPTEST = {"test_cases"}
-
-# macro_analysis v2.0 — 9大板块均为 object，内部 arrays 不需要顶层归一化
 _ARRAY_FIELDS_MACRO_ANALYSIS = set()
-
-# chapter_deconstruct v2.0 — chapters 数组 + batch_patterns 数组
 _ARRAY_FIELDS_CHAPTER_DECONSTRUCT = {"chapters", "batch_patterns"}
 
 _TASK_ARRAY_FIELDS = {
@@ -355,15 +354,8 @@ _TASK_ARRAY_FIELDS = {
 }
 
 def _normalize_schema(task_name: str, data: dict) -> dict:
-    """Normalize AI response data to ensure frontend-safe types.
-
-    Converts string→array for known array fields, fills missing keys with
-    empty defaults, and ensures nested structures like commercial_rhythm
-    have the expected sub-fields.
-    """
+    """Normalize AI response data to ensure frontend-safe types."""
     result = dict(data)
-
-    # 1. Ensure known array fields are always arrays
     array_fields = _TASK_ARRAY_FIELDS.get(task_name, set())
     for field in array_fields:
         val = result.get(field)
@@ -374,7 +366,6 @@ def _normalize_schema(task_name: str, data: dict) -> dict:
         elif not isinstance(val, list):
             result[field] = [str(val)]
 
-    # 2. Normalize commercial_rhythm sub-fields (shared across task types)
     rhythm = result.get("commercial_rhythm")
     if isinstance(rhythm, dict):
         sp = rhythm.get("satisfaction_points")
@@ -383,71 +374,53 @@ def _normalize_schema(task_name: str, data: dict) -> dict:
                 rhythm["satisfaction_points"] = [s.strip() for s in re.split(r'[,、，]\s*', sp) if s.strip()]
             else:
                 rhythm["satisfaction_points"] = [str(sp)]
-    elif rhythm is None:
-        pass  # optional field, leave as-is
 
-    # 3. Normalize hooks (each item needs type + position)
     hooks = result.get("hooks")
     if isinstance(hooks, list):
         for i, h in enumerate(hooks):
             if isinstance(h, str):
                 hooks[i] = {"position": i * 50, "type": h}
 
-    # 4. Normalize test_cases for strip-test
-    tcs = result.get("test_cases")
-    if isinstance(tcs, list):
-        for tc in tcs:
-            if isinstance(tc, str):
-                pass  # plain string test cases are fine
-
-    # 5. Strip internal metadata fields (not needed by frontend)
     _internal_keys = {
         "_chunk_count", "_chunk_size", "_total_chars", "_synthesized",
-        # deep_read internal
         "story_frameworks", "core_settings", "opening_hooks", "commercial_rhythms",
-        # deconstruct internal
-        "core_intents", "skeletons", "opening_analyses", "core_settings", "commercial_rhythms",
-        # macro_analysis internal
+        "core_intents", "skeletons", "opening_analyses",
         "positioning_all", "narrative_logic_all", "formula_system_all",
         "framework_rhythm_all", "opening_system_all", "worldbuilding_all",
     }
     for k in list(result.keys()):
         if k in _internal_keys:
             del result[k]
-
     return result
 
 
-def _run_ai_task(task_name: str, ctx: dict, llm_config: dict | None = None) -> dict:
-    """Try LLM call with chunked processing; return input-aware fallback if unavailable.
+# --- Helper: build active LLM (per-request override or global) ---
 
-    If llm_config is provided (from request), a per-request LLM client
-    is used instead of the global `llm` instance.
-    """
-    original_text = ctx.get("original_text", "")
-
-    # Build LLM instance (per-request override or global)
-    llm_inst = None
-    if llm_config and isinstance(llm_config, dict):
+def _build_active_llm(llm_config: dict | None) -> LLM:
+    """构建本请求用的 LLM 实例。无 key 时返回全局实例（available=False）。"""
+    if llm_config and isinstance(llm_config, dict) and llm_config.get("api_key"):
         try:
-            from core.llm import LLM as LLMCls
-            cfg_client = None
-            if llm_config.get("api_key"):
-                import openai
-                cfg_client = openai.OpenAI(
-                    api_key=llm_config.get("api_key"),
-                    base_url=llm_config.get("base_url") or os.getenv("LLM_BASE_URL", "https://api.openai.com/v1"),
-                )
-            llm_inst = LLMCls(client=cfg_client, model=llm_config.get("model"))
+            import openai as _openai
+            cfg_client = _openai.OpenAI(
+                api_key=llm_config["api_key"],
+                base_url=llm_config.get("base_url") or os.getenv("LLM_BASE_URL", "https://api.openai.com/v1"),
+            )
+            return LLM(client=cfg_client, model=llm_config.get("model"))
         except Exception as e:
-            _log.warning("Per-request LLM init failed (%s), using global/fallback", e)
+            _log.warning("Per-request LLM init failed (%s), using global", e)
+    return llm  # 全局实例
 
-    active_llm = llm_inst if llm_inst else llm
 
-    if active_llm is None:
+def _run_ai_task(task_name: str, ctx: dict, llm_config: dict | None = None) -> dict:
+    """Try LLM call with chunked processing; return input-aware fallback if unavailable."""
+    original_text = ctx.get("original_text", "")
+    active_llm = _build_active_llm(llm_config)
+
+    # 关键：用 available 判断，而不是 is None
+    if not active_llm.available:
+        _log.debug("LLM not available, using fallback for %s", task_name)
         return _generate_fallback_dict(task_name, original_text)
 
-    # Chunked processing: only for tasks that analyze full-text content
     _chunked_tasks = {"deep_read", "deconstruct", "macro_analysis", "chapter_deconstruct"}
     if len(original_text) > CHUNK_SIZE and task_name in _chunked_tasks:
         synthesis_map = {
@@ -459,8 +432,7 @@ def _run_ai_task(task_name: str, ctx: dict, llm_config: dict | None = None) -> d
         synthesis = synthesis_map.get(task_name)
         processor = ChunkedProcessor(active_llm)
         try:
-            result = processor.process(task_name, original_text, ctx,
-                                       synthesis_task=synthesis)
+            result = processor.process(task_name, original_text, ctx, synthesis_task=synthesis)
             _log.info("Chunked %s done: %d chunks, %d total chars, synthesized=%s",
                       task_name, result.get("_chunk_count", 0), len(original_text),
                       result.get("_synthesized", False))
@@ -468,52 +440,44 @@ def _run_ai_task(task_name: str, ctx: dict, llm_config: dict | None = None) -> d
         except Exception as e:
             _log.warning("Chunked %s failed (%s), falling back to single-pass", task_name, e)
 
-    # Single-chunk path (also fallback after chunking failure)
     try:
         return active_llm.call(task_name, ctx)
     except Exception as e:
         _log.warning("LLM %s failed (%s), trying browser_llm fallback...", task_name, e)
         if os.getenv("LLM_MODE") == "browser" or (llm_config and llm_config.get("mode") == "browser"):
             try:
-                _log.info("Using browser_llm for %s...", task_name)
                 from testing.browser_llm import ask_free_ai
                 prompt_text = ctx.get("original_text", ctx.get("specific_element", ""))[:2000]
                 site = os.getenv("FREE_AI_SITE", "deepseek")
                 result_text = ask_free_ai(prompt_text, site, headless=True)
-                _log.info("browser_llm %s returned %d chars", task_name, len(result_text))
                 return {"_browser_llm": True, "raw": result_text[:500], "task": task_name}
             except Exception as be:
                 _log.warning("browser_llm also failed (%s)", be)
-        _log.warning("Falling back to generated data for %s", task_name)
         return _generate_fallback_dict(task_name, original_text)
+
+
 # --- Serve frontend SPA at /app ---
 frontend_dir = Path(__file__).resolve().parent.parent / "frontend"
 if frontend_dir.exists():
     app.mount("/app", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")
     _log.info("Frontend mounted at /app from %s", frontend_dir)
 
-# --- Dependencies (lazy-init LLM to allow graceful fallback) ---
+# --- 7. 全局依赖初始化 ---
+# LLM() 延迟初始化，无 key 也不抛错；用 available 属性判断
 db = db_from_config()
-try:
-    llm = LLM()
-except Exception as e:
-    _log.warning("LLM not available (%s), using fallback data for all AI tasks", e)
-    llm = None
+llm = LLM()
+if llm.available:
+    _log.info("LLM available (API key configured), real AI calls enabled")
+else:
+    _log.info("LLM not configured (no OPENAI_API_KEY). "
+              "Server running in fallback/demo mode. "
+              "Set OPENAI_API_KEY to enable real AI calls.")
 val_service = ValidationService()
 probe_loader = ProbeContextLoader(db)
 _probes = [
     RejectionLoopProbe(), InspirationPollutionProbe(),
     SkeletonDiversityProbe(), AbuseProbe(), RateLimitProbe(),
 ]
-
-# 发布模块初始化
-_data_dir = Path(__file__).resolve().parent.parent / "data"
-_data_dir.mkdir(exist_ok=True)
-if _PUBLISH_ENABLED:
-    init_publish_module(str(_data_dir))
-    if publish_router:
-        app.include_router(publish_router)
-    _log.info("Publish module mounted at /api/publish")
 
 def get_db():
     return db
@@ -532,7 +496,7 @@ class TaskRequest(BaseModel):
     user_id: int = 1
     session_id: int = 0
     source_title: str = ""
-    llm_config: dict = {}  # per-request LLM override (api_key, base_url, model)
+    llm_config: dict = {}
 
 class TaskResponse(BaseModel):
     task: str
@@ -546,26 +510,21 @@ class TaskResponse(BaseModel):
 
 @app.post("/session/start")
 def start_session(req: TaskRequest, db=Depends(get_db)):
-    """Start a new deconstruction session."""
     user = db.get_user(req.user_id)
     if not user:
         db.create_user(f"user_{req.user_id}")
     sid = db.create_session(req.user_id, req.source_title)
     return {"session_id": sid, "status": "created"}
 
-
 @app.post("/session/{session_id}/node/{node}")
 def complete_node(session_id: int, node: int, db=Depends(get_db)):
-    """Mark a workflow node as complete."""
     if node < 1 or node > 7:
         raise HTTPException(400, "Node must be 1-7")
     db.update_session_node(session_id, node)
     return {"session_id": session_id, "node": node, "status": "completed"}
 
-
 @app.post("/validate", response_model=dict)
 def validate(req: TaskRequest, db=Depends(get_db)):
-    """Run similarity validation. Saves result to DB."""
     try:
         stage = Stage(req.stage)
     except ValueError:
@@ -579,17 +538,14 @@ def validate(req: TaskRequest, db=Depends(get_db)):
         allow_threshold_relaxation=req.allow_threshold_relaxation,
     )
     result = val_service.check(sim_input)
-    # Persist
     session = db.get_session(req.session_id) if req.session_id else None
     if session:
         db.update_session_verdict(req.session_id, result.verdict.value)
         db.save_draft(req.session_id, req.imitation_text[:500], result.verdict.value)
     return result.__dict__
 
-
 @app.post("/probe/run")
 def run_probes(user_id: int = 1, db=Depends(get_db)):
-    """Run all guardian probes for a user."""
     ctx = probe_loader.load(str(user_id))
     alerts = []
     for probe in _probes:
@@ -600,10 +556,8 @@ def run_probes(user_id: int = 1, db=Depends(get_db)):
         "consecutive_failures_2h": ctx.consecutive_failures_2h,
     }}
 
-
 @app.get("/session/{session_id}")
 def get_session(session_id: int, db=Depends(get_db)):
-    """Get full session details."""
     session = db.get_session(session_id)
     if not session:
         raise HTTPException(404, "Session not found")
@@ -615,48 +569,35 @@ def get_session(session_id: int, db=Depends(get_db)):
 
 @app.post("/api/deep-read")
 def api_deep_read(req: TaskRequest):
-    """Node 2: AI deep reading analysis."""
     ctx = {"original_text": req.original_text, "stage": req.stage}
     return _normalize_schema("deep_read", _run_ai_task("deep_read", ctx, req.llm_config))
 
-
 @app.post("/api/deconstruct")
 def api_deconstruct(req: TaskRequest):
-    """Node 3: Layered deconstruction."""
     ctx = {"original_text": req.original_text, "stage": req.stage}
     return _normalize_schema("deconstruct", _run_ai_task("deconstruct", ctx, req.llm_config))
 
-
 @app.post("/api/map-skeleton")
 def api_map_skeleton(req: TaskRequest):
-    """Node 5: Generate narrative skeleton."""
-    ctx = {
-        "original_text": req.original_text,
-        "user_answers": req.user_answers,
-    }
+    ctx = {"original_text": req.original_text, "user_answers": req.user_answers}
     result = _run_ai_task("map_skeleton", ctx, req.llm_config)
     return _normalize_schema("map_skeleton", result)
 
-
 @app.post("/api/strip-test")
 def api_strip_test(req: TaskRequest):
-    """Node 4: Cross-genre strip test for a specific element."""
     ctx = {"specific_element": req.specific_element}
     return _normalize_schema("strip_test", _run_ai_task("strip_test", ctx, req.llm_config))
 
 
-# --- SSE streaming endpoints (real-time chunk progress) ---
+# --- SSE streaming endpoints ---
 
 @app.post("/api/deep-read/stream")
 async def api_deep_read_stream(req: TaskRequest):
-    """Node 2 with SSE progress: streams chunk-level progress events."""
     return _stream_ai_task("deep_read",
         {"original_text": req.original_text, "stage": req.stage}, req.llm_config)
 
-
 @app.post("/api/deconstruct/stream")
 async def api_deconstruct_stream(req: TaskRequest):
-    """Node 3 with SSE progress: streams chunk-level progress events."""
     return _stream_ai_task("deconstruct",
         {"original_text": req.original_text, "stage": req.stage}, req.llm_config)
 
@@ -665,59 +606,35 @@ async def api_deconstruct_stream(req: TaskRequest):
 
 @app.post("/api/macro-analysis")
 def api_macro_analysis(req: TaskRequest):
-    """v2.0 Step 1: 全书宏观骨架解析（9大维度 + 分卷成长阶段）."""
     ctx = {"original_text": req.original_text, "stage": req.stage}
     return _normalize_schema("macro_analysis", _run_ai_task("macro_analysis", ctx, req.llm_config))
 
-
 @app.post("/api/macro-analysis/stream")
 async def api_macro_analysis_stream(req: TaskRequest):
-    """v2.0 Step 1 with SSE progress: streams chunk-level progress for macro analysis."""
     return _stream_ai_task("macro_analysis",
         {"original_text": req.original_text, "stage": req.stage}, req.llm_config)
 
-
 @app.post("/api/chapter-deconstruct")
 def api_chapter_deconstruct(req: TaskRequest):
-    """v2.0 Step 2: 逐章精细化细节解析（7大维度量化拆解）."""
     ctx = {"original_text": req.original_text, "stage": req.stage}
     return _normalize_schema("chapter_deconstruct", _run_ai_task("chapter_deconstruct", ctx, req.llm_config))
 
-
 @app.post("/api/chapter-deconstruct/stream")
 async def api_chapter_deconstruct_stream(req: TaskRequest):
-    """v2.0 Step 2 with SSE progress: streams chunk-level progress for chapter deconstruct."""
     return _stream_ai_task("chapter_deconstruct",
         {"original_text": req.original_text, "stage": req.stage}, req.llm_config)
 
 
 def _stream_ai_task(task_name: str, ctx: dict, llm_config: dict | None):
-    """Build an SSE StreamingResponse that yields progress events during chunked processing."""
+    """Build an SSE StreamingResponse that yields progress events."""
     original_text = ctx.get("original_text", "")
     progress_q: asyncio.Queue = asyncio.Queue()
 
     def _run():
-        """Execute in thread pool — synchronous LLM calls won't block event loop."""
         try:
-            # Build LLM instance (same logic as _run_ai_task)
-            llm_inst = None
-            if llm_config and isinstance(llm_config, dict):
-                try:
-                    from core.llm import LLM as LLMCls
-                    import openai
-                    cfg_client = None
-                    if llm_config.get("api_key"):
-                        cfg_client = openai.OpenAI(
-                            api_key=llm_config.get("api_key"),
-                            base_url=llm_config.get("base_url") or os.getenv("LLM_BASE_URL", "https://api.openai.com/v1"),
-                        )
-                    llm_inst = LLMCls(client=cfg_client, model=llm_config.get("model"))
-                except Exception as e:
-                    _log.warning("Stream LLM init failed: %s", e)
+            active_llm = _build_active_llm(llm_config)
 
-            active_llm = llm_inst if llm_inst else llm
-
-            if active_llm is None:
+            if not active_llm.available:
                 result = _generate_fallback_dict(task_name, original_text)
                 progress_q.put_nowait({"type": "done", "data": _normalize_schema(task_name, result)})
                 return
@@ -728,14 +645,10 @@ def _stream_ai_task(task_name: str, ctx: dict, llm_config: dict | None):
 
                 def on_progress(idx, total, start, end):
                     progress_q.put_nowait({
-                        "type": "progress",
-                        "chunk": idx,
-                        "total": total,
-                        "start": start,
-                        "end": end,
+                        "type": "progress", "chunk": idx, "total": total,
+                        "start": start, "end": end,
                     })
 
-                # Notify frontend about synthesis phase
                 synthesis_map = {
                     "deep_read": "deep_read_synthesis",
                     "deconstruct": "deconstruct_synthesis",
@@ -748,7 +661,6 @@ def _stream_ai_task(task_name: str, ctx: dict, llm_config: dict | None):
                 result = _normalize_schema(task_name, result)
                 progress_q.put_nowait({"type": "done", "data": result})
             else:
-                # Short text: still yield a "processing" event for consistency
                 progress_q.put_nowait({"type": "progress", "chunk": 1, "total": 1, "start": 0, "end": len(original_text)})
                 result = active_llm.call(task_name, ctx)
                 result = _normalize_schema(task_name, result)
@@ -780,10 +692,8 @@ def _stream_ai_task(task_name: str, ctx: dict, llm_config: dict | None):
 class FetchURLRequest(BaseModel):
     url: str
 
-
 @app.post("/api/fetch-url")
 def api_fetch_url(req: FetchURLRequest):
-    """Fetch text content from a URL (CORS proxy for frontend)."""
     url = req.url.strip()
     if not url.startswith(("http://", "https://")):
         url = "https://" + url
@@ -795,9 +705,7 @@ def api_fetch_url(req: FetchURLRequest):
                 text = raw.decode("utf-8")
             except UnicodeDecodeError:
                 text = raw.decode("utf-8", errors="replace")
-            # Strip HTML tags for HTML content
             if "text/html" in content_type:
-                import re
                 text = re.sub(r"<[^>]+>", "", text)
                 text = re.sub(r"\s+", " ", text).strip()
             return {"url": url, "content": text[:50000], "truncated": len(text) > 50000}
@@ -805,37 +713,26 @@ def api_fetch_url(req: FetchURLRequest):
         raise HTTPException(400, f"Failed to fetch URL: {e}")
 
 
-@app.on_event("startup")  # noqa
-async def startup():
-    """应用启动时启动发布调度器"""
-    if _PUBLISH_ENABLED:
-        await start_scheduler()
-        _log.info("Publish scheduler started")
-
-
-@app.on_event("shutdown")
-def shutdown():
-    """应用关闭时停止发布调度器"""
-    if _PUBLISH_ENABLED:
-        stop_scheduler()
-        _log.info("Publish scheduler stopped")
-
-
 @app.get("/")
 def root():
     return {
         "service": "Deconstruct Studio AI Engine",
-        "version": "0.2.0",
+        "version": "0.2.1",
         "frontend": "/app",
         "docs": "/docs",
         "health": "/health",
         "status": "running",
+        "llm_mode": "real" if llm.available else "fallback",
     }
-
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "ai-engine", "version": "0.2.0"}
+    return {
+        "status": "ok",
+        "service": "ai-engine",
+        "version": "0.2.1",
+        "llm_configured": llm.available,
+    }
 
 
 if __name__ == "__main__":
